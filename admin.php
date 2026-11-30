@@ -106,7 +106,7 @@ pageOpen('Админка');
 
   <p class="actions">
     <a class="btn btn-primary" href="manage.php">Категории и программы</a>
-    <a class="btn" href="settings.php">Настройки оплаты</a>
+    <a class="btn" href="settings.php">Настройки</a>
   </p>
 
   <h2>Пользователи</h2>

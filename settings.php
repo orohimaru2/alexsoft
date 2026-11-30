@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/ui.php';
 require __DIR__ . '/includes/pay.php';
+require __DIR__ . '/includes/mail.php';
 
 $user = currentUser();
 if (!$user) {
@@ -19,6 +20,7 @@ $parts = [
     'crypto' => 'Крипта',
     'telegram' => 'Telegram',
     'stars' => 'Звёзды',
+    'mail' => 'Почта',
 ];
 $part = (string) ($_GET['part'] ?? $_POST['part'] ?? 'crypto');
 if (!isset($parts[$part])) {
@@ -32,6 +34,9 @@ if (($_GET['ok'] ?? '') === 'saved') {
 }
 if (($_GET['ok'] ?? '') === 'connect') {
     $notice = 'Настройки звёзд сохранены, бот подключён к адресу сайта.';
+}
+if (($_GET['ok'] ?? '') === 'sent') {
+    $notice = 'Проверочное письмо отправлено на вашу почту.';
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -63,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 paySave([
                     'telegram_enabled' => (($_POST['telegram_enabled'] ?? '') === '1') ? '1' : '0',
                 ]);
-            } else {
+            } elseif ($part === 'stars') {
                 $rub = str_replace(',', '.', trim((string) ($_POST['stars_rub'] ?? '2')));
                 if (!is_numeric($rub) || (float) $rub <= 0 || (float) $rub > 10000) {
                     throw new RuntimeException('Цена одной звезды должна быть больше нуля.');
@@ -96,6 +101,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     header('Location: settings.php?part=stars&ok=connect');
                     exit;
                 }
+            } else {
+                $enabled = (($_POST['mail_enabled'] ?? '') === '1') ? '1' : '0';
+                $host = trim((string) ($_POST['mail_host'] ?? ''));
+                $port = (int) ($_POST['mail_port'] ?? 587);
+                $secure = (string) ($_POST['mail_secure'] ?? 'tls');
+                $from = trim((string) ($_POST['mail_from'] ?? ''));
+                $fromName = trim((string) ($_POST['mail_from_name'] ?? 'SoftHub'));
+                $userName = trim((string) ($_POST['mail_user'] ?? ''));
+                if (!in_array($secure, ['none', 'tls', 'ssl'], true)) {
+                    throw new RuntimeException('Выберите тип шифрования.');
+                }
+                if ($port < 1 || $port > 65535) {
+                    throw new RuntimeException('Порт SMTP должен быть от 1 до 65535.');
+                }
+                if ($host !== '' && preg_match('/^[A-Za-z0-9.-]{1,253}$/', $host) !== 1) {
+                    throw new RuntimeException('Адрес SMTP-сервера содержит недопустимые символы.');
+                }
+                if ($from !== '' && filter_var($from, FILTER_VALIDATE_EMAIL) === false) {
+                    throw new RuntimeException('Адрес отправителя указан неверно.');
+                }
+                if ($enabled === '1' && ($host === '' || $from === '')) {
+                    throw new RuntimeException('Для включённой почты нужны сервер и адрес отправителя.');
+                }
+                if ($fromName === '' || strlen($fromName) > 80) {
+                    throw new RuntimeException('Укажите имя отправителя.');
+                }
+                $pairs = [
+                    'mail_enabled' => $enabled,
+                    'mail_host' => $host,
+                    'mail_port' => (string) $port,
+                    'mail_secure' => $secure,
+                    'mail_user' => $userName,
+                    'mail_from' => $from,
+                    'mail_from_name' => $fromName,
+                ];
+                $password = (string) ($_POST['mail_password'] ?? '');
+                if (trim($password) !== '') {
+                    $pairs['mail_password'] = $password;
+                }
+                mailSave($pairs);
+                if (isset($_POST['test'])) {
+                    mailStore(true);
+                    mailSend((string) $user['email'], 'Проверка почты SoftHub', "Это проверочное письмо SoftHub.\nЕсли оно дошло, SMTP настроен.");
+                    header('Location: settings.php?part=mail&ok=sent');
+                    exit;
+                }
             }
             header('Location: settings.php?part=' . rawurlencode($part) . '&ok=saved');
             exit;
@@ -108,11 +159,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $store = payStore();
 $webhook = $store['public_url'] !== '' ? $store['public_url'] . '/pay-stars.php' : '';
 
-pageOpen('Настройки оплаты');
+$mail = mailStore();
+
+pageOpen('Настройки');
 ?>
 <main class="panel wide">
-  <h1>Настройки оплаты</h1>
-  <p class="muted">Разделы сохраняются отдельно. Ключи в страницу обратно не подставляются.</p>
+  <h1>Настройки</h1>
+  <p class="muted">Разделы сохраняются отдельно. Ключи и пароль в страницу обратно не подставляются.</p>
   <p><a class="btn" href="admin.php">К панели</a></p>
   <?php if ($notice): ?><p class="ok"><?= h($notice) ?></p><?php endif; ?>
   <?php if ($error): ?><p class="error"><?= h($error) ?></p><?php endif; ?>
@@ -157,7 +210,7 @@ pageOpen('Настройки оплаты');
       <p class="hint"><?= payChannelReady('telegram') ? 'Сейчас кнопка может создать счёт.' : 'Кнопка появится в оформлении, а счёт создастся после заполненного раздела «Крипта».' ?></p>
       <button class="btn btn-primary submit" type="submit">Сохранить Telegram</button>
     </form>
-  <?php else: ?>
+  <?php elseif ($part === 'stars'): ?>
     <form class="card-form" method="post" action="settings.php?part=stars">
       <h2>Звёзды Telegram</h2>
       <p class="hint">Отдельный бот и валюта XTR. Цена в рублях переводится в звёзды по курсу ниже. 2328 звёзды не принимает.</p>
@@ -178,6 +231,40 @@ pageOpen('Настройки оплаты');
       <div class="actions">
         <button class="btn btn-primary submit" type="submit">Сохранить звёзды</button>
         <button class="btn submit" type="submit" name="connect" value="1">Сохранить и подключить бота</button>
+      </div>
+    </form>
+  <?php else: ?>
+    <form class="card-form" method="post" action="settings.php?part=mail">
+      <h2>Почта SMTP</h2>
+      <p class="hint">После оплаты ключ уходит на почту покупателя и остаётся в кабинете. Пароль ящика хранится на сервере.</p>
+      <input type="hidden" name="csrf" value="<?= h(csrfToken()) ?>">
+      <input type="hidden" name="part" value="mail">
+      <label for="mail-enabled">Отправка писем</label>
+      <select id="mail-enabled" name="mail_enabled">
+        <option value="1"<?= $mail['mail_enabled'] === '1' ? ' selected' : '' ?>>Включена</option>
+        <option value="0"<?= $mail['mail_enabled'] !== '1' ? ' selected' : '' ?>>Выключена</option>
+      </select>
+      <label for="mail-host">Сервер</label>
+      <input id="mail-host" name="mail_host" type="text" maxlength="253" value="<?= h($mail['mail_host']) ?>" placeholder="smtp.example.com" autocomplete="off">
+      <label for="mail-port">Порт</label>
+      <input id="mail-port" name="mail_port" type="number" min="1" max="65535" required value="<?= h($mail['mail_port']) ?>">
+      <label for="mail-secure">Шифрование</label>
+      <select id="mail-secure" name="mail_secure">
+        <option value="tls"<?= $mail['mail_secure'] === 'tls' ? ' selected' : '' ?>>STARTTLS, обычно порт 587</option>
+        <option value="ssl"<?= $mail['mail_secure'] === 'ssl' ? ' selected' : '' ?>>SSL, обычно порт 465</option>
+        <option value="none"<?= $mail['mail_secure'] === 'none' ? ' selected' : '' ?>>Без шифрования</option>
+      </select>
+      <label for="mail-user">Логин</label>
+      <input id="mail-user" name="mail_user" type="text" maxlength="200" value="<?= h($mail['mail_user']) ?>" autocomplete="off">
+      <label for="mail-password">Пароль</label>
+      <input id="mail-password" name="mail_password" type="password" maxlength="200" value="" autocomplete="new-password" placeholder="<?= $mail['mail_password'] !== '' ? 'Пароль уже сохранён' : 'Пароль ящика' ?>">
+      <label for="mail-from">Адрес отправителя</label>
+      <input id="mail-from" name="mail_from" type="email" maxlength="160" value="<?= h($mail['mail_from']) ?>" placeholder="shop@example.com">
+      <label for="mail-from-name">Имя отправителя</label>
+      <input id="mail-from-name" name="mail_from_name" type="text" maxlength="80" required value="<?= h($mail['mail_from_name']) ?>">
+      <div class="actions">
+        <button class="btn btn-primary submit" type="submit">Сохранить почту</button>
+        <button class="btn submit" type="submit" name="test" value="1">Сохранить и проверить</button>
       </div>
     </form>
   <?php endif; ?>

@@ -255,6 +255,12 @@ function payIssue(PDO $pdo, int $orderId, string $paymentStatus): void
     $pdo->prepare("UPDATE payments SET status = :status, paid_at = now() WHERE order_id = :id")
         ->execute(['status' => $paymentStatus, 'id' => $orderId]);
     $pdo->commit();
+    try {
+        require_once __DIR__ . '/mail.php';
+        mailOrder($pdo, $orderId);
+    } catch (Throwable $e) {
+        // Ключ уже выдан. Сбой почты не отменяет заказ.
+    }
 }
 
 function payOpenInvoice(PDO $pdo, int $orderId, string $publicId, string $amount, string $description): array
