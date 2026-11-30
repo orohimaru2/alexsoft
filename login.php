@@ -4,8 +4,9 @@ declare(strict_types=1);
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/ui.php';
 
-if (currentUser()) {
-    header('Location: ' . safeNext($_GET['next'] ?? 'account.php'));
+if ($already = currentUser()) {
+    $next = safeNext($_GET['next'] ?? 'account.php');
+    header('Location: ' . ($next === 'account.php' && isAdmin($already) ? 'admin.php' : $next));
     exit;
 }
 
@@ -23,13 +24,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Введите почту и пароль.';
     } else {
         try {
-            $stmt = db()->prepare('SELECT id, password_hash FROM users WHERE email = :email');
+            $stmt = db()->prepare('SELECT id, password_hash, role FROM users WHERE email = :email');
             $stmt->execute(['email' => $email]);
             $row = $stmt->fetch();
             if (!$row || !password_verify($password, (string) $row['password_hash'])) {
                 $errors[] = 'Неверная почта или пароль.';
             } else {
                 loginUser((int) $row['id']);
+                if ($next === 'account.php' && ($row['role'] ?? '') === 'admin') {
+                    $next = 'admin.php';
+                }
                 header('Location: ' . $next);
                 exit;
             }

@@ -3,22 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/ui.php';
-
-function licenseKey(): string
-{
-    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    $last = strlen($alphabet) - 1;
-    $parts = [];
-    for ($part = 0; $part < 3; $part++) {
-        $chunk = '';
-        for ($i = 0; $i < 4; $i++) {
-            $chunk .= $alphabet[random_int(0, $last)];
-        }
-        $parts[] = $chunk;
-    }
-
-    return 'SH-' . implode('-', $parts);
-}
+require __DIR__ . '/includes/pay.php';
 
 $user = currentUser();
 $error = null;
@@ -49,8 +34,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $qty = max(1, min(10, $qty));
                 $wanted[$name] = min(10, ($wanted[$name] ?? 0) + $qty);
             }
+            $channel = (string) ($_POST['channel'] ?? 'crypto');
+            if (!in_array($channel, ['crypto', 'telegram', 'stars'], true)) {
+                $channel = 'crypto';
+            }
             if (!$wanted) {
                 $error = 'В корзине нет программ.';
+            } elseif (!payChannelReady($channel)) {
+                $error = payChannelError($channel);
             } else {
                 try {
                     $pdo = db();
@@ -78,27 +69,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     foreach ($lines as $line) {
                         $total += (float) $line['price'] * $line['qty'];
                     }
+                    $amount = number_format($total, 2, '.', '');
                     $order = $pdo->prepare(
                         'INSERT INTO orders (customer_name, email, total, status, user_id)
                          VALUES (:name, :email, :total, :status, :user_id)
-                         RETURNING id'
+                         RETURNING id, public_id::text AS public_id'
                     );
                     $order->execute([
                         'name' => $user['name'],
                         'email' => $user['email'],
-                        'total' => number_format($total, 2, '.', ''),
-                        'status' => 'issued',
+                        'total' => $amount,
+                        'status' => 'pending',
                         'user_id' => (int) $user['id'],
                     ]);
-                    $orderId = (int) $order->fetchColumn();
+                    $created = $order->fetch();
+                    $orderId = (int) $created['id'];
+                    $publicId = (string) $created['public_id'];
 
                     $itemStmt = $pdo->prepare(
                         'INSERT INTO order_items (order_id, product_id, plan_id, product_name, plan_name, quantity, unit_price)
-                         VALUES (:order_id, :product_id, :plan_id, :product_name, :plan_name, :quantity, :unit_price)
-                         RETURNING id'
-                    );
-                    $keyStmt = $pdo->prepare(
-                        'INSERT INTO licenses (order_item_id, key_code) VALUES (:item_id, :key_code)'
+                         VALUES (:order_id, :product_id, :plan_id, :product_name, :plan_name, :quantity, :unit_price)'
                     );
                     foreach ($lines as $line) {
                         $itemStmt->execute([
@@ -110,13 +100,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             'quantity' => $line['qty'],
                             'unit_price' => $line['price'],
                         ]);
-                        $itemId = (int) $itemStmt->fetchColumn();
-                        for ($n = 0; $n < $line['qty']; $n++) {
-                            $keyStmt->execute(['item_id' => $itemId, 'key_code' => licenseKey()]);
-                        }
                     }
+                    $pdo->prepare(
+                        'INSERT INTO payments (order_id, order_ref, amount, currency)
+                         VALUES (:order_id, :order_ref, :amount, :currency)'
+                    )->execute([
+                        'order_id' => $orderId,
+                        'order_ref' => $publicId,
+                        'amount' => $amount,
+                        'currency' => 'RUB',
+                    ]);
                     $pdo->commit();
-                    header('Location: account.php?ordered=1');
+                    header('Location: pay.php?order=' . rawurlencode($publicId) . '&via=' . $channel);
                     exit;
                 } catch (Throwable $e) {
                     if (isset($pdo) && $pdo instanceof PDO && $pdo->inTransaction()) {
@@ -136,18 +131,39 @@ pageOpen('Оформление');
 <main class="panel">
   <h1>Оформление</h1>
   <?php if (!$user): ?>
-    <p class="muted">Войдите, и ключи сразу появятся в кабинете. Корзина сохранится в этой вкладке.</p>
+    <p class="muted">Войдите, чтобы оплатить заказ. Корзина сохранится в этой вкладке.</p>
     <p><a class="btn btn-primary" href="login.php?next=checkout.php">Войти и продолжить</a></p>
     <p class="switch">Нет аккаунта? <a href="register.php?next=<?= h(rawurlencode('checkout.php')) ?>">Зарегистрироваться</a></p>
   <?php else: ?>
-    <p class="muted">Цена берётся из базы, не из корзины браузера. На каждую штуку выдаётся свой ключ.</p>
+    <p class="muted">Цена берётся из базы. Крипта и Telegram идут через 2328, звёзды — отдельным ботом. Ключ появится в кабинете после оплаты.</p>
     <?php if ($error): ?><p class="error"><?= h($error) ?></p><?php endif; ?>
     <ul class="muted" id="preview"></ul>
+    <?php
+      $payButtons = [];
+      if (payStore()['crypto_enabled'] === '1') {
+          $payButtons['crypto'] = 'Оплатить криптой';
+      }
+      if (payStore()['telegram_enabled'] === '1') {
+          $payButtons['telegram'] = 'Оплатить в Telegram';
+      }
+      if (payStore()['stars_enabled'] === '1') {
+          $payButtons['stars'] = 'Оплатить звёздами';
+      }
+    ?>
+    <?php if (!$payButtons): ?>
+      <p class="error">Все способы оплаты выключены. Включите их в настройках админки.</p>
+    <?php else: ?>
     <form method="post" action="checkout.php" id="order-form">
       <input type="hidden" name="csrf" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="items" id="items" value="">
-      <button class="btn btn-primary submit" id="place" type="submit">Получить ключи</button>
+      <div class="pay-actions">
+        <?php $first = true; foreach ($payButtons as $code => $label): ?>
+          <button class="btn<?= $first ? ' btn-primary' : '' ?> submit place" type="submit" name="channel" value="<?= h($code) ?>"><?= h($label) ?></button>
+          <?php $first = false; ?>
+        <?php endforeach; ?>
+      </div>
     </form>
+    <?php endif; ?>
     <p class="switch"><a href="index.php#catalog">Вернуться в каталог</a></p>
   <?php endif; ?>
 </main>
@@ -158,11 +174,11 @@ pageOpen('Оформление');
   if (!Array.isArray(cart)) cart = [];
   const preview = document.getElementById('preview');
   const items = document.getElementById('items');
-  const place = document.getElementById('place');
+  const places = document.querySelectorAll('.place');
   if (preview) {
     if (cart.length === 0) {
       preview.textContent = 'Корзина пуста.';
-      if (place) place.disabled = true;
+      places.forEach((button) => { button.disabled = true; });
     } else {
       cart.forEach((row) => {
         const li = document.createElement('li');

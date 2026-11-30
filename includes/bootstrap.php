@@ -64,17 +64,21 @@ function safeNext(?string $next): string
     if (!is_string($next)) {
         return 'account.php';
     }
-    if (preg_match('#^(account|checkout|index|manage)\.php$#', $next) !== 1) {
+    if (preg_match('#^(account|checkout|index|manage|admin)\.php$#', $next) !== 1) {
         return 'account.php';
     }
 
     return $next;
 }
 
-function currentUser(): ?array
+function currentUser(bool $refresh = false): ?array
 {
     static $loaded = false;
     static $user = null;
+    if ($refresh) {
+        $loaded = false;
+        $user = null;
+    }
     if ($loaded) {
         return $user;
     }
@@ -86,7 +90,7 @@ function currentUser(): ?array
     }
 
     try {
-        $stmt = db()->prepare('SELECT id, email, name, created_at FROM users WHERE id = :id');
+        $stmt = db()->prepare('SELECT id, email, name, role, created_at FROM users WHERE id = :id');
         $stmt->execute(['id' => (int) $id]);
         $row = $stmt->fetch();
     } catch (Throwable $e) {
@@ -103,10 +107,18 @@ function currentUser(): ?array
     return $user;
 }
 
+function isAdmin(?array $user = null): bool
+{
+    $user ??= currentUser();
+
+    return is_array($user) && ($user['role'] ?? '') === 'admin';
+}
+
 function loginUser(int $id): void
 {
     session_regenerate_id(true);
     $_SESSION['user_id'] = $id;
+    currentUser(true);
 }
 
 function normalizeEmail(string $email): string

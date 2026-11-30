@@ -77,6 +77,8 @@ function categoryAccent(string $slug): string
         'video' => '#fb923c',
         'audio' => '#f472b6',
         'security' => '#a78bfa',
+        'utility' => '#34d399',
+        'photo' => '#fb7185',
     ];
 
     return $accents[$slug] ?? '#8b7cff';
@@ -1078,7 +1080,7 @@ $pillLabel = $source === 'postgres'
         <li><a href="#features">Преимущества</a></li>
         <li><a href="#support">Поддержка</a></li>
         <li><a href="account.php">Кабинет</a></li>
-        <?php if ($viewer): ?><li><a href="manage.php">Добавить</a></li><?php endif; ?>
+        <?php if (isAdmin($viewer)): ?><li><a href="admin.php">Админка</a></li><?php endif; ?>
       </ul>
       <label class="search" id="search-box">
         <span class="sr-only">Поиск по каталогу</span>

@@ -9,6 +9,10 @@ if (!$user) {
     header('Location: login.php?next=manage.php');
     exit;
 }
+if (!isAdmin($user)) {
+    header('Location: account.php');
+    exit;
+}
 
 $icons = [
     '🎨' => 'Дизайн',
@@ -111,9 +115,17 @@ $tag = '';
 $licenseKind = 'perpetual';
 
 try {
-    $categories = db()->query('SELECT id, name FROM categories ORDER BY sort_order, name')->fetchAll();
+    $categories = db()->query('SELECT id, name, slug FROM categories ORDER BY sort_order, name')->fetchAll();
+    $catalog = db()->query(
+        'SELECT c.name AS category, p.name, pl.price
+         FROM products p
+         JOIN categories c ON c.id = p.category_id
+         LEFT JOIN plans pl ON pl.product_id = p.id AND pl.is_default
+         ORDER BY c.sort_order, p.name'
+    )->fetchAll();
 } catch (Throwable $e) {
     $categories = [];
+    $catalog = [];
     $errors[] = 'Категории не прочитались.';
 }
 
@@ -330,5 +342,20 @@ pageOpen('Новая позиция');
       <button class="btn btn-primary submit" type="submit">Создать программу</button>
     </form>
   </div>
+  <h2>Уже в каталоге</h2>
+  <table class="table">
+    <thead>
+      <tr><th>Категория</th><th>Программа</th><th>Цена</th></tr>
+    </thead>
+    <tbody>
+      <?php foreach ($catalog as $row): ?>
+        <tr>
+          <td><?= h($row['category']) ?></td>
+          <td><?= h($row['name']) ?></td>
+          <td><?= $row['price'] === null ? '—' : h(number_format((float) $row['price'], 0, ',', ' ') . ' ₽') ?></td>
+        </tr>
+      <?php endforeach; ?>
+    </tbody>
+  </table>
 </main>
 <?php pageClose(); ?>

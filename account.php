@@ -11,8 +11,17 @@ if (!$user) {
 }
 
 $licenses = [];
+$pending = [];
 $dbError = null;
 try {
+    $waiting = db()->prepare(
+        'SELECT public_id::text AS public_id, total, created_at
+         FROM orders
+         WHERE user_id = :user_id AND status = :status
+         ORDER BY created_at DESC'
+    );
+    $waiting->execute(['user_id' => (int) $user['id'], 'status' => 'pending']);
+    $pending = $waiting->fetchAll();
     $stmt = db()->prepare(
         'SELECT l.key_code, oi.product_name, oi.plan_name, o.created_at, o.public_id
          FROM licenses l
@@ -31,14 +40,27 @@ pageOpen('Кабинет');
 ?>
 <main class="panel wide">
   <h1>Кабинет</h1>
-  <p class="muted"><?= h($user['name']) ?> · <?= h($user['email']) ?></p>
-  <?php if (isset($_GET['ordered'])): ?><p class="muted">Ключи выданы и лежат ниже.</p><?php endif; ?>
+  <p class="muted"><?= h($user['name']) ?> · <?= h($user['email']) ?> · <?= isAdmin($user) ? 'Администратор' : 'Клиент' ?></p>
+  <?php if (isAdmin($user)): ?><p><a class="btn btn-primary" href="admin.php">Админ-панель</a></p><?php endif; ?>
+  <?php if (isset($_GET['paid'])): ?><p class="ok">Оплата прошла. Ключ лежит ниже.</p><?php endif; ?>
   <?php if ($dbError): ?><p class="error"><?= h($dbError) ?></p><?php endif; ?>
-  <?php if (!$licenses): ?>
+  <?php if ($pending): ?>
+    <div class="licenses">
+      <?php foreach ($pending as $order): ?>
+        <article class="license">
+          <div>
+            <h2>Ждёт оплату</h2>
+            <div class="muted"><?= h(number_format((float) $order['total'], 2, '.', ' ')) ?> ₽ · <?= h((new DateTimeImmutable($order['created_at']))->format('d.m.Y H:i')) ?></div>
+          </div>
+          <a class="btn btn-primary" href="pay.php?order=<?= h(rawurlencode($order['public_id'])) ?>">Оплатить</a>
+        </article>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+  <?php if (!$licenses && !$pending): ?>
     <div class="empty">
       <p>Пока нет купленного софта. Выберите программу в каталоге и оформите корзину — ключ появится здесь.</p>
       <a class="btn btn-primary" href="index.php#catalog">Перейти в каталог <?= uiIcon('arrow', 16) ?></a>
-      <a class="btn" href="manage.php">Добавить программу</a>
     </div>
   <?php else: ?>
     <div class="licenses">

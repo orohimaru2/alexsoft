@@ -87,7 +87,7 @@ function pageOpen(string $title): void
   .nav-actions { margin-left: auto; display: flex; gap: 10px; align-items: center; }
   .btn {
     border: 0; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
-    gap: 8px; height: 42px; padding: 0 16px; border-radius: 12px; font-weight: 700; background: rgba(255,255,255,0.03);
+    gap: 8px; height: 42px; padding: 0 16px; border-radius: 12px; font-weight: 700; color: var(--text); background: rgba(255,255,255,0.03);
     border: 1px solid var(--line);
   }
   .btn-primary { color: white; border: 0; background: linear-gradient(180deg, #9d96ff, var(--violet)); }
@@ -114,11 +114,30 @@ function pageOpen(string $title): void
   .card-form { padding: 18px; border-radius: 18px; border: 1px solid var(--line); background: rgba(255,255,255,0.03); }
   .card-form h2 { margin: 0; font-family: Unbounded, Manrope, sans-serif; font-size: 20px; }
   .ok { margin: 0 0 12px; color: #b6ffe8; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0 28px; }
+  .stat-box { padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255,255,255,0.03); }
+  .stat-box b { display: block; font-family: Unbounded, Manrope, sans-serif; font-size: 24px; }
+  .table { width: 100%; border-collapse: collapse; margin: 8px 0 28px; }
+  .table th, .table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: middle; }
+  .table th { color: var(--muted); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .inline { display: flex; gap: 8px; align-items: center; }
+  .inline select { width: auto; height: 36px; }
   .error {
     margin: 0 0 12px; padding: 10px 12px; border-radius: 12px;
     background: rgba(255, 143, 171, 0.12); color: #ffc2d1; font-size: 14px;
   }
   .submit { width: 100%; margin-top: 18px; height: 48px; }
+  .pay-actions { display: grid; gap: 10px; margin-top: 18px; }
+  .pay-actions .submit { margin-top: 0; }
+  .section-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+  .section-nav a {
+    text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 999px;
+    padding: 8px 14px; font-size: 14px; font-weight: 700;
+  }
+  .section-nav a.is-on { color: white; border-color: transparent; background: linear-gradient(180deg, #9d96ff, var(--violet)); }
+  .hint { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .actions .submit { width: auto; margin-top: 0; }
   .switch { margin: 16px 0 0; font-size: 14px; }
   .switch a { color: #c9c4ff; }
   .licenses { display: grid; gap: 14px; margin-top: 22px; }
@@ -134,7 +153,7 @@ function pageOpen(string $title): void
   :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   @media (max-width: 720px) {
     .nav-links { display: none; }
-    .license, .forms { grid-template-columns: 1fr; }
+    .license, .forms, .stats { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -146,7 +165,7 @@ function pageOpen(string $title): void
       <ul class="nav-links">
         <li><a href="index.php#catalog">Каталог</a></li>
         <li><a href="account.php">Кабинет</a></li>
-        <?php if ($user): ?><li><a href="manage.php">Добавить</a></li><?php endif; ?>
+        <?php if (isAdmin($user)): ?><li><a href="admin.php">Админка</a></li><?php endif; ?>
       </ul>
       <div class="nav-actions">
         <?php if ($user): ?>
