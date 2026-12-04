@@ -57,12 +57,12 @@ if [[ -n "$previous" ]] && ! git -C "$repo" merge-base --is-ancestor "$previous"
 fi
 
 files=(
-    index.html rule.html privacy.html accounts.css
+    index.html index.php sitemap.php rule.html privacy.html accounts.css
     account.php admin.php admin-setup.php checkout.php download.php auth.php settings.php
     api/catalog.php api/order-payment.php api/site-info.php
     includes/accounts.php includes/database.php includes/checkout.php
     includes/payment-gateways.php includes/payment-settings.php
-    includes/site-settings.php includes/social-login.php
+    includes/site-settings.php includes/site-seo.php includes/social-login.php
     includes/deployment.php
 )
 mkdir "$stage/site"

@@ -141,6 +141,27 @@ li { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid #39415a;
 .checkout-terms { display: flex; align-items: flex-start; gap: 8px; }
 .account-social { display: grid; gap: 8px; margin-top: 16px; }
 .account-social .account-button { background: #171f2e; border-color: var(--account-border); color: #edf2fc; }
+.settings-sections { gap: 8px; margin: 22px 0 16px; }
+.settings-sections a { border: 1px solid var(--border); border-radius: 9px; padding: 6px 11px; background: var(--surface); text-decoration: none; }
+.settings-sections a:hover { border-color: var(--accent); }
+.settings-page .settings-form { max-width: none; gap: 14px; }
+.settings-card { padding: clamp(14px, 3vw, 24px); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); scroll-margin-top: 16px; }
+.settings-card h2 { margin: 0 0 14px; font-size: 1.15rem; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); gap: 15px; }
+.settings-card label { align-content: start; font-weight: 600; }
+.settings-card small { color: var(--muted); font-weight: 400; }
+.settings-card input, .settings-card select, .settings-card textarea {
+  width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 8px;
+  padding: 9px 12px; background: #101520; color: #edf2fc; font: inherit; font-weight: 400;
+}
+.settings-card textarea { resize: vertical; }
+.settings-card :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.settings-preview { display: grid; gap: 4px; margin-top: 18px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: #101520; overflow-wrap: anywhere; }
+.settings-preview span { color: var(--muted); font-size: .85rem; }
+.settings-preview strong { color: #b7caff; font-size: 1.05rem; }
+.settings-preview p { margin: 0; }
+.settings-notice { padding: 10px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.settings-actions { display: flex; justify-content: flex-end; }
 .admin-deployment { margin-top: 24px; }
 .admin-deployment dl { display: grid; grid-template-columns: minmax(0, 175px) minmax(0, 1fr); gap: 10px 14px; }
 .admin-deployment dt { color: var(--muted); }

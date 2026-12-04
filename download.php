@@ -13,7 +13,8 @@ try {
     if ($order && (string) $order['account_id'] === (string) $account['id']
         && $order['paid_at'] && strtotime($order['access_until']) > time() && is_string($product)) {
         $items = json_decode($order['items'], true, 512, JSON_THROW_ON_ERROR);
-        if (in_array($product, array_column($items, 'id'), true) && ($file = productFile($product))) {
+        $position = array_search($product, array_column($items, 'id'), true);
+        if ($position !== false && ($file = productFile($product, $items[$position]['download_key'] ?? null))) {
             $handle = fopen($file, 'rb');
             if ($handle !== false) {
                 session_write_close();

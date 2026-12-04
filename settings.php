@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/accounts.php';
 require __DIR__ . '/includes/site-settings.php';
+require __DIR__ . '/includes/site-seo.php';
 
 try {
     if (!isset($_SESSION['account_id'])) {
@@ -28,6 +29,17 @@ try {
                 throw new DomainException('Введите название сайта длиной до 160 байт.');
             }
             $values = ['SITE_NAME' => $name];
+            foreach (SITE_SEO_FIELDS as $field => [$label, $limit]) {
+                $value = trim(post($field));
+                if ($field === 'SITE_SEO_DESCRIPTION') {
+                    $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
+                }
+                if (!preg_match('/^[^\p{C}]{0,' . $limit . '}$/uD', $value)
+                    || ($value !== '' && in_array($field, ['SITE_SEO_CANONICAL', 'SITE_SEO_IMAGE'], true) && !seoUrl($value))) {
+                    throw new DomainException('Проверьте поле «' . $label . '».');
+                }
+                $values[$field] = $value;
+            }
             foreach (SITE_OPTIONS as $field => $choices) {
                 $value = post($field);
                 if (!in_array($value, $choices, true)) {
@@ -78,39 +90,107 @@ try {
         }
     }
 
-    $form = '<p><a href="admin.php">← Панель администратора</a></p>';
-    if ($message !== '') {
-        $form .= '<p role="status">' . e($message) . '</p>';
-    }
-    if ($key === null) {
-        page('Настройки сайта', $form . '<p>Задайте ключ SOFTLINE_PAYMENT_SETTINGS_KEY и включите OpenSSL или Sodium.</p>');
-        exit;
-    }
-    $form .= '<form method="post">' . csrfField()
-        . '<label>Название сайта<input name="SITE_NAME" required maxlength="160" value="' . e(siteName($db)) . '"></label>';
-    $labels = [
-        'SITE_CAPTCHA' => 'CAPTCHA для входа и регистрации по почте',
-        'SITE_GOOGLE_LOGIN' => 'Вход через Google',
-        'SITE_TELEGRAM_LOGIN' => 'Вход через Telegram',
-        'SITE_REGISTRATION' => 'Регистрация новых аккаунтов',
+    $siteName = $key !== null ? siteName($db) : 'Softline Studio';
+    $seo = $key !== null ? loadSiteSeo($db) : siteSeo([], $siteName);
+    $posted = $_SERVER['REQUEST_METHOD'] === 'POST';
+    $settingsGroups = [
+        'registration' => ['Регистрация', ['SITE_REGISTRATION' => 'Регистрация новых аккаунтов'], []],
+        'captcha' => ['Защита форм', ['SITE_CAPTCHA' => 'CAPTCHA для входа и регистрации по почте'],
+            ['SITE_TURNSTILE_PUBLIC', 'SITE_TURNSTILE_SECRET', 'SITE_RECAPTCHA_PUBLIC', 'SITE_RECAPTCHA_SECRET']],
+        'identity' => ['Вход через сервисы', ['SITE_GOOGLE_LOGIN' => 'Вход через Google', 'SITE_TELEGRAM_LOGIN' => 'Вход через Telegram'],
+            ['SITE_GOOGLE_CLIENT', 'SITE_GOOGLE_SECRET', 'SITE_TELEGRAM_CLIENT', 'SITE_TELEGRAM_SECRET']],
     ];
     $choices = ['none' => 'Выключена', 'turnstile' => 'Cloudflare Turnstile', 'recaptcha' => 'Google reCAPTCHA v2',
         'on' => 'Разрешено', 'off' => 'Выключено'];
-    foreach (SITE_OPTIONS as $field => $options) {
-        $current = siteOption($db, $field);
-        $form .= '<label>' . e($labels[$field]) . '<select name="' . e($field) . '">';
-        foreach ($options as $option) {
-            $form .= '<option value="' . e($option) . '"' . ($current === $option ? ' selected' : '')
-                . '>' . e($choices[$option]) . '</option>';
-        }
-        $form .= '</select></label>';
-    }
-    foreach (SITE_CREDENTIALS as $field => $label) {
-        $form .= '<label>' . e($label) . '<small>'
-            . (readPaymentSetting($db, $field) !== '' ? 'Задано. Оставьте пустым, чтобы сохранить значение.' : 'Не задано.')
-            . '</small><input type="password" maxlength="1024" autocomplete="new-password" name="' . e($field) . '"></label>';
-    }
-    page('Настройки сайта', $form . '<button>Сохранить</button></form>');
 } catch (Throwable $error) {
     unavailable($error);
+    exit;
 }
+?>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Настройки сайта — <?= e($siteName) ?></title>
+  <link rel="stylesheet" href="accounts.css">
+</head>
+<body class="admin settings-page">
+  <aside class="admin-sidebar">
+    <a class="admin-brand" href="admin.php"><span>S/</span> <?= e($siteName) ?></a>
+    <nav aria-label="Навигация администратора">
+      <a href="admin.php">Аккаунты</a>
+      <a href="admin.php?view=payments">Платёжные шлюзы</a>
+      <a href="admin.php?view=updates">Обновления сайта</a>
+      <a href="settings.php" aria-current="page">Настройки сайта</a>
+    </nav>
+  </aside>
+  <main class="admin-main">
+    <header class="admin-heading"><h1>Настройки сайта</h1></header>
+    <?php if ($message !== ''): ?><p class="settings-notice" role="status"><?= e($message) ?></p><?php endif; ?>
+    <?php if ($key === null): ?>
+      <p class="settings-notice">Задайте ключ SOFTLINE_PAYMENT_SETTINGS_KEY и включите OpenSSL или Sodium.</p>
+    <?php else: ?>
+      <nav class="settings-sections" aria-label="Разделы настроек">
+        <a href="#general">Основные</a><a href="#seo">SEO</a><a href="#registration">Регистрация</a>
+        <a href="#captcha">CAPTCHA</a><a href="#identity">Вход</a>
+      </nav>
+      <form class="settings-form" method="post" action="settings.php">
+        <?= csrfField() ?>
+        <section id="general" class="settings-card">
+          <h2>Основные</h2>
+          <label>Название сайта<input name="SITE_NAME" required maxlength="160" value="<?= e($posted ? post('SITE_NAME') : $siteName) ?>"></label>
+        </section>
+        <section id="seo" class="settings-card">
+          <h2>SEO главной страницы</h2>
+          <div class="settings-grid">
+            <?php foreach (SITE_SEO_FIELDS as $field => [$label, $limit, $hint]): ?>
+              <?php $value = $posted ? post($field) : readPaymentSetting($db, $field); ?>
+              <label>
+                <?= e($label) ?>
+                <?php if ($field === 'SITE_SEO_DESCRIPTION'): ?>
+                  <textarea name="<?= e($field) ?>" rows="3" maxlength="<?= $limit ?>"><?= e($value) ?></textarea>
+                <?php else: ?>
+                  <input type="<?= $field === 'SITE_SEO_CANONICAL' || $field === 'SITE_SEO_IMAGE' ? 'url' : 'text' ?>" name="<?= e($field) ?>" maxlength="<?= $limit ?>" value="<?= e($value) ?>">
+                <?php endif; ?>
+                <small><?= e($hint) ?></small>
+              </label>
+            <?php endforeach; ?>
+          </div>
+          <div class="settings-preview" aria-label="Предпросмотр сохранённых SEO-полей">
+            <small>Предпросмотр сохранённых SEO-полей</small>
+            <?php if ($seo['canonical'] !== ''): ?><span><?= e($seo['canonical']) ?></span><?php endif; ?>
+            <strong><?= e($seo['title']) ?></strong>
+            <p><?= e($seo['description']) ?></p>
+          </div>
+          <?php if ($seo['canonical'] !== ''): ?><p><a href="sitemap.php">Открыть XML-карту сайта</a></p><?php endif; ?>
+        </section>
+        <?php foreach ($settingsGroups as $id => [$heading, $options, $credentials]): ?>
+          <section id="<?= e($id) ?>" class="settings-card">
+            <h2><?= e($heading) ?></h2>
+            <div class="settings-grid">
+              <?php foreach ($options as $field => $label): ?>
+                <?php $current = $posted ? post($field) : siteOption($db, $field); ?>
+                <label><?= e($label) ?>
+                  <select name="<?= e($field) ?>">
+                    <?php foreach (SITE_OPTIONS[$field] as $choice): ?>
+                      <option value="<?= e($choice) ?>"<?= $current === $choice ? ' selected' : '' ?>><?= e($choices[$choice]) ?></option>
+                    <?php endforeach; ?>
+                  </select>
+                </label>
+              <?php endforeach; ?>
+              <?php foreach ($credentials as $field): ?>
+                <label><?= e(SITE_CREDENTIALS[$field]) ?>
+                  <input type="password" maxlength="1024" autocomplete="new-password" name="<?= e($field) ?>">
+                  <small><?= readPaymentSetting($db, $field) !== '' ? 'Задано. Пустое поле сохранит значение.' : 'Не задано.' ?></small>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </section>
+        <?php endforeach; ?>
+        <div class="settings-actions"><button>Сохранить настройки</button></div>
+      </form>
+    <?php endif; ?>
+  </main>
+</body>
+</html>

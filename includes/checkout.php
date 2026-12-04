@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/payment-settings.php';
+require_once __DIR__ . '/product-files.php';
 
 const CHECKOUT_GATEWAYS = [
     'heleket' => ['Heleket', 'SOFTLINE_HELEKET_MERCHANT_ID', 'SOFTLINE_HELEKET_PAYMENT_KEY'],
@@ -15,19 +16,6 @@ function checkoutBase(): string
     return ($url['scheme'] ?? '') === 'https' && isset($url['host'])
         && !isset($url['user']) && !isset($url['pass']) && !isset($url['query']) && !isset($url['fragment'])
         ? $base : '';
-}
-
-function productFile(string $id): ?string
-{
-    $directory = (string) getenv('SOFTLINE_DOWNLOAD_DIR');
-    $root = $directory !== '' && str_starts_with($directory, '/') ? realpath($directory) : false;
-    $publicRoot = realpath(dirname(__DIR__));
-    if (!$root || !$publicRoot || $root === $publicRoot || str_starts_with($root, $publicRoot . DIRECTORY_SEPARATOR)
-        || !preg_match('/^[a-z0-9-]+$/D', $id)) {
-        return null;
-    }
-    $path = realpath($root . '/' . $id . '.zip');
-    return $path && dirname($path) === $root && is_file($path) && is_readable($path) ? $path : null;
 }
 
 function checkoutOrder(PDO $db, string $id): ?array

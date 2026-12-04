@@ -87,14 +87,14 @@ try {
         throw new DomainException('В одном заказе может быть до 20 программ.');
     }
     $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $query = $db->prepare("SELECT id, title, (price_usd * 100)::bigint AS cents FROM softline.catalog_products
+    $query = $db->prepare("SELECT id, title, download_key, (price_usd * 100)::bigint AS cents FROM softline.catalog_products
                            WHERE published AND price_usd > 0 AND id IN ($placeholders) ORDER BY sort_order, id");
     $query->execute($ids);
     $items = $query->fetchAll();
     $total = 0;
     $rows = '';
     foreach ($items as $item) {
-        if (productFile($item['id']) === null) {
+        if (productFile($item['id'], $item['download_key']) === null) {
             throw new DomainException('Для одной из выбранных программ ещё нет файла для скачивания.');
         }
         $total += (int) $item['cents'];
