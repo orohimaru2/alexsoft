@@ -76,6 +76,11 @@ function savePaymentSettings(PDO $db, array $fields, string $key): int
         }
         $changes[$name] = encryptPaymentSetting($name, $value, $key);
     }
+    return storeEncryptedSettings($db, $changes);
+}
+
+function storeEncryptedSettings(PDO $db, array $changes): int
+{
     if (!$changes) {
         return 0;
     }

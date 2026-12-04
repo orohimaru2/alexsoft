@@ -82,7 +82,7 @@ function currentAccount(PDO $db): ?array
     if (!isset($_SESSION['account_id'])) {
         return null;
     }
-    $query = $db->prepare('SELECT id, email, role FROM softline.accounts WHERE id = :id');
+    $query = $db->prepare('SELECT id, email, role, provider FROM softline.accounts WHERE id = :id');
     $query->execute(['id' => $_SESSION['account_id']]);
     return $query->fetch() ?: null;
 }

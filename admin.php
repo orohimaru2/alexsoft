@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/includes/accounts.php';
+require __DIR__ . '/includes/site-settings.php';
 
 $payments = ($_GET['view'] ?? '') === 'payments';
 $updates = ($_GET['view'] ?? '') === 'updates';
@@ -18,6 +19,7 @@ try {
         page('Доступ закрыт', '<p>Для входа в этот раздел нужна роль администратора.</p>');
         exit;
     }
+    $siteName = siteName($db);
 
     if ($payments) {
         require_once __DIR__ . '/includes/payment-settings.php';
@@ -82,7 +84,8 @@ try {
         };
     } elseif (!$payments) {
         $pageNumber = max(1, min(1_000_000, (int) ($_GET['page'] ?? 1)));
-        $query = $db->prepare('SELECT id, email, role FROM softline.accounts ORDER BY id DESC LIMIT 51 OFFSET :offset');
+        $query = $db->prepare("SELECT id, COALESCE(email, initcap(provider) || ' #' || id) AS email, role
+                               FROM softline.accounts ORDER BY id DESC LIMIT 51 OFFSET :offset");
         $query->bindValue('offset', ($pageNumber - 1) * 50, PDO::PARAM_INT);
         $query->execute();
         $accounts = $query->fetchAll();
@@ -101,7 +104,7 @@ try {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= e($sectionTitle) ?> — Softline Studio</title>
+  <title><?= e($sectionTitle) ?> — <?= e($siteName) ?></title>
   <link rel="stylesheet" href="accounts.css">
 </head>
 <body class="admin">
@@ -116,11 +119,12 @@ try {
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5"/></symbol>
   </svg>
   <aside class="admin-sidebar">
-    <a class="admin-brand" href="admin.php"><span>S/</span> Softline Studio</a>
+    <a class="admin-brand" href="admin.php"><span>S/</span> <?= e($siteName) ?></a>
     <nav aria-label="Навигация администратора">
       <a href="admin.php"<?= $payments || $updates ? '' : ' aria-current="page"' ?>><svg aria-hidden="true"><use href="#people"/></svg>Аккаунты</a>
       <a href="admin.php?view=payments"<?= $payments ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#wallet"/></svg>Платёжные шлюзы</a>
       <a href="admin.php?view=updates"<?= $updates ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#refresh"/></svg>Обновления сайта</a>
+      <a href="settings.php"><svg aria-hidden="true"><use href="#shield"/></svg>Настройки сайта</a>
       <a href="index.html"><svg aria-hidden="true"><use href="#store"/></svg>Каталог</a>
       <a href="account.php"><svg aria-hidden="true"><use href="#profile"/></svg>Личный кабинет</a>
     </nav>

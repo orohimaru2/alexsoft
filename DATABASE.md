@@ -78,6 +78,17 @@
 
 Telegram Stars пока доступен только для хранения токена. Для покупки через Telegram нужен отдельный поток со стоимостью в XTR и обработкой событий бота.
 
+## Настройки сайта и вход
+
+Перед публикацией файлов с настройками примените `sql/softline-identity.sql`. Нужны ранее созданная таблица `softline.payment_settings`, ключ `SOFTLINE_PAYMENT_SETTINGS_KEY`, PHP cURL и OpenSSL для входа. Укажите базовый HTTPS-адрес в `SOFTLINE_AUTH_URL`. Если эта переменная пуста, используется `SOFTLINE_CHECKOUT_URL`.
+
+- В админке откройте **Настройки сайта**. Можно изменить название, разрешить регистрацию и включить один из способов CAPTCHA для форм входа и регистрации по почте. Для Google создайте ключи **reCAPTCHA v2 Checkbox**, для Cloudflare — ключи Turnstile. Зарегистрируйте публичное имя хоста у провайдера. CAPTCHA выключена по умолчанию.
+- В Google Cloud создайте клиент OAuth типа **Web application**, включите нужную аудиторию и добавьте точный Redirect URI: `https://ВАШ-ДОМЕН/auth.php?provider=google&step=callback`.
+- В BotFather откройте **Login Widget**, получите Client ID и Client Secret, оставьте подпись **RS256** и добавьте в Allowed URLs точный Redirect URI: `https://ВАШ-ДОМЕН/auth.php?provider=telegram&step=callback`. Используйте ключи Telegram Login, отдельные от токена бота для Stars.
+- Введите реквизиты в админке. При первом входе через провайдера создаётся отдельный аккаунт с ролью «Пользователь», если регистрация открыта. Существующие аккаунты по почте автоматически не связываются с социальным входом. Если нужно аварийно выключить CAPTCHA через PostgreSQL, удалите строку `SITE_CAPTCHA` из `softline.payment_settings` при условии, что одноимённая переменная окружения не задана.
+
+Файлы для выкладки: `settings.php`, `auth.php`, `api/site-info.php`, `includes/site-settings.php`, `includes/social-login.php`, обновлённые `includes/accounts.php`, `includes/payment-settings.php`, `admin.php`, `account.php`, `index.html`, `accounts.css` и `privacy.html`. Если используется автообновление, замените также отдельную серверную копию `deploy/update-site.sh`.
+
 ## Автообновление из GitHub
 
 Раздел **Обновления сайта** в админке показывает результат последней проверки и установленный коммит ветки `main`. Git запускается планировщиком VDS.

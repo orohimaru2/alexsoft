@@ -139,6 +139,8 @@ li { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid #39415a;
 .gateway-form input[type="password"] { width: 100%; min-width: 0; background: #101520; color: #edf2fc; }
 .gateway-form :disabled { opacity: .6; cursor: default; }
 .checkout-terms { display: flex; align-items: flex-start; gap: 8px; }
+.account-social { display: grid; gap: 8px; margin-top: 16px; }
+.account-social .account-button { background: #171f2e; border-color: var(--account-border); color: #edf2fc; }
 .admin-deployment { margin-top: 24px; }
 .admin-deployment dl { display: grid; grid-template-columns: minmax(0, 175px) minmax(0, 1fr); gap: 10px 14px; }
 .admin-deployment dt { color: var(--muted); }
