@@ -120,6 +120,7 @@ try {
     <a class="admin-brand" href="admin.php"><span>S/</span> <?= e($siteName) ?></a>
     <nav aria-label="Навигация администратора">
       <a href="admin.php">Аккаунты</a>
+      <a href="products.php">Товары</a>
       <a href="admin.php?view=payments">Платёжные шлюзы</a>
       <a href="admin.php?view=updates">Обновления сайта</a>
       <a href="settings.php" aria-current="page">Настройки сайта</a>

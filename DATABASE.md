@@ -78,6 +78,20 @@
 
 Telegram Stars пока доступен только для хранения токена. Для покупки через Telegram нужен отдельный поток со стоимостью в XTR и обработкой событий бота.
 
+### Товары и файлы приложения
+
+1. Примените `sql/softline-product-editor.sql` до выкладки кода. Выдайте роли, которой PHP подключается к базе, права записи в каталог. Если роль называется иначе, замените `softline_reader`:
+
+   ```sql
+   GRANT INSERT ON softline.catalog_products TO softline_reader;
+   GRANT UPDATE (title, category, summary, description, price_usd, version, platforms, published, download_key, images)
+       ON softline.catalog_products TO softline_reader;
+   ```
+
+2. Убедитесь, что папка `SOFTLINE_DOWNLOAD_DIR` находится вне публичных каталогов и доступна PHP сайта для чтения и записи. Включите расширение PHP `zip`. Для больших файлов согласуйте `upload_max_filesize`, `post_max_size` и лимит размера запроса веб-сервера. Код принимает ZIP до 250 МБ и до пяти изображений по 8 МБ.
+3. Загрузите `products.php`, `includes/product-editor.php`, `includes/product-files.php` и `api/product-image.php`. Обновите `admin.php`, `settings.php`, `accounts.css`, `index.html`, `api/catalog.php`, `includes/checkout.php`, `checkout.php` и `download.php`. При использовании Git-развёртывания обновите серверную копию скрипта.
+4. В админке откройте **Товары**, заполните карточку, добавьте изображения и ZIP, включите публикацию. ZIP выдаётся только по подтверждённому заказу его владельцу. При замене ZIP новые заказы получают новую версию, а уже созданные заказы сохраняют ссылку на свою версию. Храните старые архивы и резервные копии вместе с базой заказов.
+
 ## Настройки сайта и вход
 
 Перед публикацией файлов с настройками примените `sql/softline-identity.sql`. Нужны ранее созданная таблица `softline.payment_settings`, ключ `SOFTLINE_PAYMENT_SETTINGS_KEY`, PHP cURL и OpenSSL для входа. Укажите базовый HTTPS-адрес в `SOFTLINE_AUTH_URL`. Если эта переменная пуста, используется `SOFTLINE_CHECKOUT_URL`.

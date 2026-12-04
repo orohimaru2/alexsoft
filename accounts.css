@@ -162,6 +162,15 @@ li { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid #39415a;
 .settings-preview p { margin: 0; }
 .settings-notice { padding: 10px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
 .settings-actions { display: flex; justify-content: flex-end; }
+.product-directory { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.product-directory a { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; }
+.product-directory a[aria-current] { border-color: var(--accent); }
+.product-directory small { display: block; }
+.product-description, .product-check { margin-top: 14px; }
+.settings-card .product-check, .product-actions .product-check { display: flex; align-items: center; gap: 8px; }
+.settings-card .product-check input, .product-actions .product-check input { width: auto; }
+.product-actions { align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.product-actions .product-check { margin: 0; }
 .admin-deployment { margin-top: 24px; }
 .admin-deployment dl { display: grid; grid-template-columns: minmax(0, 175px) minmax(0, 1fr); gap: 10px 14px; }
 .admin-deployment dt { color: var(--muted); }

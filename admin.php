@@ -138,6 +138,7 @@ try {
       <a href="admin.php?view=payments"<?= $payments ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#wallet"/></svg>Платёжные шлюзы</a>
       <a href="admin.php?view=updates"<?= $updates ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#refresh"/></svg>Обновления сайта</a>
       <a href="settings.php"><svg aria-hidden="true"><use href="#shield"/></svg>Настройки сайта</a>
+      <a href="products.php"><svg aria-hidden="true"><use href="#store"/></svg>Товары</a>
       <a href="index.html"><svg aria-hidden="true"><use href="#store"/></svg>Каталог</a>
       <a href="account.php"><svg aria-hidden="true"><use href="#profile"/></svg>Личный кабинет</a>
     </nav>

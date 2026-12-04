@@ -58,12 +58,12 @@ fi
 
 files=(
     index.html index.php sitemap.php rule.html privacy.html accounts.css
-    account.php admin.php admin-setup.php checkout.php download.php auth.php settings.php
-    api/catalog.php api/order-payment.php api/site-info.php
+    account.php admin.php admin-setup.php checkout.php download.php auth.php settings.php products.php
+    api/catalog.php api/order-payment.php api/site-info.php api/product-image.php
     includes/accounts.php includes/database.php includes/checkout.php
     includes/payment-gateways.php includes/payment-settings.php
     includes/site-settings.php includes/site-seo.php includes/social-login.php
-    includes/deployment.php
+    includes/deployment.php includes/product-files.php includes/product-editor.php
 )
 mkdir "$stage/site"
 git -C "$repo" archive "$commit" -- "${files[@]}" | tar -xf - -C "$stage/site"
