@@ -11,7 +11,8 @@ try {
     $product = $_GET['item'] ?? '';
     $order = $account && is_string($id) ? checkoutOrder($db, $id) : null;
     if ($order && (string) $order['account_id'] === (string) $account['id']
-        && $order['paid_at'] && strtotime($order['access_until']) > time() && is_string($product)) {
+        && $order['kind'] === 'purchase' && $order['paid_at']
+        && strtotime($order['access_until']) > time() && is_string($product)) {
         $items = json_decode($order['items'], true, 512, JSON_THROW_ON_ERROR);
         $position = array_search($product, array_column($items, 'id'), true);
         if ($position !== false && ($file = productFile($product, $items[$position]['download_key'] ?? null))) {

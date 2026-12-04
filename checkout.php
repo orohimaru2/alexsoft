@@ -3,13 +3,21 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/accounts.php';
 require __DIR__ . '/includes/checkout.php';
+require __DIR__ . '/includes/site-settings.php';
 
 $selection = $_GET['items'] ?? '';
 $orderId = $_GET['order'] ?? '';
-$selection = is_string($selection) && preg_match('/^[a-z0-9,-]{1,600}$/D', $selection) ? $selection : '';
-$orderId = is_string($orderId) && preg_match('/^[0-9a-f]{32}$/D', $orderId) ? $orderId : '';
+if (!is_string($selection) || ($selection !== '' && !preg_match('/^[a-z0-9,-]{1,600}$/D', $selection))
+    || !is_string($orderId) || ($orderId !== '' && !preg_match('/^[0-9a-f]{32}$/D', $orderId))) {
+    http_response_code(404);
+    page('Страница не найдена', '<p><a href="checkout.php">Мои заказы</a></p>');
+    exit;
+}
 $returnPath = 'checkout.php' . ($orderId ? '?order=' . $orderId : ($selection ? '?items=' . rawurlencode($selection) : ''));
-$error = '';
+$message = '';
+$notice = '';
+$method = '';
+$order = null;
 
 try {
     $db = database();
@@ -19,142 +27,122 @@ try {
         redirect('account.php');
     }
 
+    $accountId = (string) $account['id'];
+    $brand = siteName($db);
     $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
     if ($isPost) {
         checkCsrf();
     }
     if ($orderId) {
         $order = checkoutOrder($db, $orderId);
-        if (!$order || (string) $order['account_id'] !== (string) $account['id']) {
+        if (!$order || (string) $order['account_id'] !== $accountId) {
             http_response_code(404);
             page('Заказ не найден', '<p><a href="checkout.php">Мои заказы</a></p>');
             exit;
         }
-
-        $items = json_decode($order['items'], true, 512, JSON_THROW_ON_ERROR);
+        $message = $_SESSION['checkout_notice'][$orderId] ?? '';
+        unset($_SESSION['checkout_notice'][$orderId]);
         if ($isPost && !$order['paid_at']) {
+            $action = post('action');
             try {
-                if (post('action') === 'pay' && checkoutBase() !== '') {
+                if ($action === 'pay' && $order['gateway'] !== 'balance' && checkoutBase() !== ''
+                    && in_array($order['payment_state'], ['waiting', 'partial'], true)) {
                     redirect(checkoutInvoice($db, $order));
                 }
-                refreshCheckoutPayment($db, $order);
+                if ($action === 'check' && $order['provider_id']) {
+                    refreshCheckoutPayment($db, $order);
+                    $notice = 'Статус платежа обновлён.';
+                }
             } catch (Throwable $failure) {
                 error_log('Softline checkout: order action failed (' . $failure::class . ').');
-                $error = '<p role="alert">Шлюз временно недоступен. Повторите попытку для этого заказа позже.</p>';
+                $message = 'Не удалось связаться со шлюзом. Попробуйте ещё раз для этого же счёта.';
             }
             $order = checkoutOrder($db, $orderId);
         }
-        $body = $error . '<p>Сумма: $' . checkoutMoney((int) $order['total_cents']) . '</p><ul>';
-        $active = $order['paid_at'] && strtotime($order['access_until']) > time();
-        foreach ($items as $item) {
-            $body .= '<li>' . e($item['title']);
-            if ($active) {
-                $body .= '<a href="download.php?order=' . $orderId . '&amp;item=' . e($item['id']) . '">Скачать ZIP</a>';
-            }
-            $body .= '</li>';
-        }
-        $body .= '</ul>';
-        if ($order['paid_at']) {
-            $body .= '<p>Оплата подтверждена. Лицензия действует до '
-                . e(gmdate('d.m.Y H:i', strtotime($order['access_until']))) . ' UTC.</p>';
-        } else {
-            $body .= '<p>Ожидаем подтверждения оплаты.</p><form method="post" action="' . e($returnPath) . '">'
-                . csrfField() . '<button name="action" value="pay">Открыть счёт</button>';
-            if ($order['provider_id']) {
-                $body .= '<button name="action" value="check">Проверить оплату</button>';
-            }
-            $body .= '</form>';
-        }
-        page('Заказ ' . $orderId, $body . '<p><a href="checkout.php">Мои заказы</a></p>');
-        exit;
-    }
-
-    if (!$selection) {
-        $query = $db->prepare('SELECT id, total_cents, paid_at FROM softline.orders WHERE account_id = :account ORDER BY created_at DESC LIMIT 50');
-        $query->execute(['account' => $account['id']]);
-        $rows = '';
-        foreach ($query as $order) {
-            $rows .= '<li><a href="checkout.php?order=' . e($order['id']) . '">Заказ ' . e($order['id']) . '</a>'
-                . '<span>$' . checkoutMoney((int) $order['total_cents']) . ' · '
-                . ($order['paid_at'] ? 'Оплачен' : 'Ожидает оплаты') . '</span></li>';
-        }
-        page('Мои заказы', $rows ? '<ul>' . $rows . '</ul>' : '<p>Заказов пока нет.</p>');
-        exit;
-    }
-
-    $ids = array_values(array_unique(explode(',', $selection)));
-    if (count($ids) > 20) {
-        throw new DomainException('В одном заказе может быть до 20 программ.');
-    }
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $query = $db->prepare("SELECT id, title, download_key, (price_usd * 100)::bigint AS cents FROM softline.catalog_products
-                           WHERE published AND price_usd > 0 AND id IN ($placeholders) ORDER BY sort_order, id");
-    $query->execute($ids);
-    $items = $query->fetchAll();
-    $total = 0;
-    $rows = '';
-    foreach ($items as $item) {
-        if (productFile($item['id'], $item['download_key']) === null) {
-            throw new DomainException('Для одной из выбранных программ ещё нет файла для скачивания.');
-        }
-        $total += (int) $item['cents'];
-        $rows .= '<li>' . e($item['title']) . '<span>$' . checkoutMoney((int) $item['cents']) . '</span></li>';
-    }
-    if (count($items) !== count($ids) || $total < 1 || $total > 2_147_483_647) {
-        throw new DomainException('Выбранные программы сейчас недоступны для покупки.');
-    }
-
-    $options = '';
-    $enabled = [];
-    if (checkoutBase() !== '' && function_exists('curl_init')) {
-        foreach (CHECKOUT_GATEWAYS as $gateway => [$label]) {
-            try {
-                if (checkoutCredentials($db, (string) $gateway)) {
-                    $enabled[] = (string) $gateway;
-                    $options .= '<option value="' . e((string) $gateway) . '">' . e($label) . '</option>';
-                }
-            } catch (RuntimeException) {
-                error_log('Softline checkout: payment credentials unavailable for ' . $gateway . '.');
-            }
-        }
-    }
-
-    if ($isPost) {
-        $gateway = post('gateway');
-        $draft = post('draft');
-        $fingerprint = hash('sha256', json_encode($items, JSON_THROW_ON_ERROR));
-        if (!in_array($gateway, $enabled, true) || !preg_match('/^[0-9a-f]{32}$/D', $draft)
-            || ($_SESSION['checkout_drafts'][$draft] ?? '') !== $fingerprint || post('terms') !== '1') {
-            throw new DomainException('Откройте корзину заново и проверьте состав заказа и условия покупки.');
-        }
-        $query = $db->prepare(
-            'INSERT INTO softline.orders (id, account_id, gateway, items, total_cents, callback_token)
-             VALUES (:id, :account, :gateway, :items, :total, :token) ON CONFLICT (id) DO NOTHING'
-        );
-        $query->execute(['id' => $draft, 'account' => $account['id'], 'gateway' => $gateway,
-            'items' => json_encode($items, JSON_THROW_ON_ERROR), 'total' => $total, 'token' => bin2hex(random_bytes(16))]);
-        redirect('checkout.php?order=' . $draft);
-    }
-
-    $draft = bin2hex(random_bytes(16));
-    $_SESSION['checkout_drafts'][$draft] = hash('sha256', json_encode($items, JSON_THROW_ON_ERROR));
-    $_SESSION['checkout_drafts'] = array_slice($_SESSION['checkout_drafts'], -10, null, true);
-    $body = '<ul>' . $rows . '</ul><h2>Итого: $' . checkoutMoney($total)
-        . '</h2><p>Разовый платёж за лицензию на 1 год. Продление только по вашей инициативе, без автоматических списаний.</p>';
-    if ($options) {
-        $body .= '<form method="post" action="' . e($returnPath) . '">' . csrfField()
-            . '<input type="hidden" name="draft" value="' . $draft . '">'
-            . '<label>Способ оплаты<select name="gateway">' . $options . '</select></label>'
-            . '<label class="checkout-terms"><input type="checkbox" name="terms" value="1" required>'
-            . '<span>Я принимаю <a href="rule.html">пользовательское соглашение</a>.</span></label>'
-            . '<button>Создать заказ</button></form>';
+        $items = json_decode($order['items'], true, 512, JSON_THROW_ON_ERROR);
+        $total = (int) $order['total_cents'];
+        $topup = $order['kind'] === 'topup';
+        $title = $topup ? 'Пополнение баланса' : 'Детали заказа';
+    } elseif (!$selection) {
+        $query = $db->prepare("SELECT id, total_cents, paid_at, payment_state, provider_id, kind, created_at, items
+                               FROM softline.orders WHERE account_id = :account AND kind = 'purchase'
+                               ORDER BY created_at DESC, id DESC LIMIT 50");
+        $query->execute(['account' => $accountId]);
+        $history = $query->fetchAll();
+        $title = 'Мои заказы';
     } else {
-        $body .= '<p>Платёжные шлюзы сейчас недоступны.</p>';
+        $ids = array_values(array_unique(explode(',', $selection)));
+        if (count($ids) > 20) {
+            throw new DomainException('В одном заказе может быть до 20 программ.');
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $query = $db->prepare("SELECT id, title, download_key, (price_usd * 100)::bigint AS cents FROM softline.catalog_products
+                               WHERE published AND price_usd > 0 AND id IN ($placeholders) ORDER BY sort_order, id");
+        $query->execute($ids);
+        $items = $query->fetchAll();
+        $total = 0;
+        foreach ($items as $item) {
+            if (productFile($item['id'], $item['download_key']) === null) {
+                throw new DomainException('Для одной из выбранных программ ещё нет файла для скачивания.');
+            }
+            $total += (int) $item['cents'];
+        }
+        if (count($items) !== count($ids) || $total < 1 || $total > 2_147_483_647) {
+            throw new DomainException('Выбранные программы сейчас недоступны для покупки.');
+        }
+
+        $methods = availableCheckoutGateways($db);
+        $balance = walletBalance($db, $accountId);
+        if ($balance >= $total) {
+            $methods = ['balance' => 'Баланс сайта'] + $methods;
+        }
+        $fingerprint = hash('sha256', json_encode($items, JSON_THROW_ON_ERROR));
+        if ($isPost) {
+            $method = post('gateway');
+            $draft = post('draft');
+            try {
+                if (!preg_match('/^[0-9a-f]{32}$/D', $draft)
+                    || ($_SESSION['checkout_drafts'][$draft] ?? '') !== $fingerprint) {
+                    throw new DomainException('Состав или цена заказа изменились. Проверьте заказ и подтвердите снова.');
+                }
+                $existing = checkoutOrder($db, $draft);
+                if ($existing && (string) $existing['account_id'] === $accountId) {
+                    redirect('checkout.php?order=' . $draft);
+                }
+                if (!isset($methods[$method])) {
+                    throw new DomainException('Выберите доступный способ оплаты.');
+                }
+                if (post('terms') !== '1') {
+                    throw new DomainException('Подтвердите согласие с пользовательским соглашением.');
+                }
+                createCheckoutOrder($db, $draft, $accountId, $method, $items, $total, 'purchase');
+                if ($method !== 'balance') {
+                    try {
+                        $created = checkoutOrder($db, $draft);
+                        if ($created && $created['gateway'] === $method && !$created['paid_at']) {
+                            redirect(checkoutInvoice($db, $created));
+                        }
+                    } catch (Throwable $failure) {
+                        error_log('Softline checkout: created order invoice unavailable (' . $failure::class . ').');
+                        $_SESSION['checkout_notice'][$draft] = 'Заказ сохранён. Откройте счёт ещё раз, когда шлюз будет доступен.';
+                    }
+                }
+                redirect('checkout.php?order=' . $draft);
+            } catch (DomainException $failure) {
+                http_response_code(422);
+                $message = $failure->getMessage();
+            }
+        }
+        $draft = bin2hex(random_bytes(16));
+        $_SESSION['checkout_drafts'][$draft] = $fingerprint;
+        $_SESSION['checkout_drafts'] = array_slice($_SESSION['checkout_drafts'], -10, null, true);
+        $title = 'Оформление заказа';
     }
-    page('Оформление заказа', $body);
+
+    require __DIR__ . '/includes/checkout-view.php';
 } catch (DomainException $failure) {
     http_response_code(422);
-    page('Оформление заказа', '<p role="alert">' . e($failure->getMessage()) . '</p><p><a href="index.html">Вернуться в каталог</a></p>');
+    page('Оформление заказа', '<p role="alert">' . e($failure->getMessage()) . '</p><p><a href="./#catalog">Вернуться в каталог</a></p>');
 } catch (Throwable $failure) {
     unavailable($failure);
 }

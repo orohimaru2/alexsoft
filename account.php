@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/accounts.php';
 require __DIR__ . '/includes/social-login.php';
+require __DIR__ . '/includes/checkout.php';
 
 $register = ($_GET['mode'] ?? '') === 'register';
 $message = '';
@@ -20,6 +21,7 @@ try {
 
     $db = database();
     $account = currentAccount($db);
+    $balance = $account ? walletBalance($db, (string) $account['id']) : 0;
     $siteName = siteName($db);
     $registrationOpen = siteOption($db, 'SITE_REGISTRATION') === 'on';
     $captcha = $account ? 'none' : siteOption($db, 'SITE_CAPTCHA');
@@ -123,6 +125,7 @@ $title = $account ? 'Личный кабинет' : ($register ? 'Создать
         </dl>
         <div class="account-actions">
           <a class="account-button" href="checkout.php">Мои заказы</a>
+          <a class="account-button" href="wallet.php">Баланс · $<?= checkoutMoney($balance) ?></a>
           <?php if ($account['role'] === 'admin'): ?>
             <a class="account-button" href="admin.php">Панель администратора →</a>
           <?php endif; ?>
