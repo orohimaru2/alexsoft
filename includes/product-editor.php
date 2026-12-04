@@ -3,6 +3,38 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/product-files.php';
 
+const PRODUCT_TEXT_FIELDS = [
+    'title' => ['Название', 100],
+    'category' => ['Категория', 60],
+    'summary' => ['Краткое описание', 220],
+    'description' => ['Подробное описание', 6000],
+    'version' => ['Версия', 40],
+    'platforms' => ['Платформы', 160],
+];
+
+function validateProductText(string $field, string $input): string
+{
+    [$label, $limit] = PRODUCT_TEXT_FIELDS[$field];
+    $multiline = $field === 'description';
+    $value = trim(str_replace(["\r\n", "\r", "\t"], ["\n", "\n", ' '], $input));
+    if (!$multiline && $value === '') {
+        throw new DomainException('Заполните поле «' . $label . '».');
+    }
+
+    $length = strlen($value) <= $limit * 4 ? preg_match_all('/./us', $value) : $limit + 1;
+    if ($length === false) {
+        throw new DomainException('Введите корректный текст в поле «' . $label . '».');
+    }
+    if ($length > $limit) {
+        throw new DomainException('Поле «' . $label . '» должно содержать не более ' . $limit . ' символов.');
+    }
+    $singleLine = $multiline ? str_replace("\n", '', $value) : $value;
+    if (preg_match('/\p{Cc}/u', $singleLine)) {
+        throw new DomainException('Поле «' . $label . '» содержит недопустимые управляющие символы или переносы строк.');
+    }
+    return $value;
+}
+
 function storeProductUpload(array $file, bool $archive, array &$createdFiles): ?string
 {
     $error = $file['error'] ?? UPLOAD_ERR_NO_FILE;
@@ -63,14 +95,8 @@ function saveProduct(PDO $db): string
         throw new DomainException('Укажите идентификатор из строчных латинских букв, цифр и дефисов.');
     }
     $values = ['id' => $id, 'published' => post('published') === '1' ? 'true' : 'false'];
-    foreach (['title' => 100, 'category' => 60, 'summary' => 220, 'description' => 6000,
-        'version' => 40, 'platforms' => 160] as $field => $limit) {
-        $value = trim(str_replace(["\r\n", "\r"], "\n", post($field)));
-        $pattern = $field === 'description' ? '/^(?:[^\p{C}]|\n){0,' . $limit . '}$/uD' : '/^[^\p{C}]{1,' . $limit . '}$/uD';
-        if (!preg_match($pattern, $value)) {
-            throw new DomainException('Проверьте длину и формат текстовых полей карточки.');
-        }
-        $values[$field] = $value;
+    foreach (array_keys(PRODUCT_TEXT_FIELDS) as $field) {
+        $values[$field] = validateProductText($field, post($field));
     }
     $price = str_replace(',', '.', trim(post('price')));
     if (!preg_match('/^\d{1,6}(?:\.\d{1,2})?$/D', $price) || (float) $price < 0.01) {
