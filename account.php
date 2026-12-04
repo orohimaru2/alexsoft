@@ -35,9 +35,10 @@ try {
         $candidate = $query->fetch();
         $hash = $candidate['password_hash'] ?? '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
         if (strlen($password) <= 72 && password_verify($password, $hash) && $candidate) {
+            $destination = $_SESSION['checkout_return'] ?? 'account.php';
             session_regenerate_id(true);
             $_SESSION = ['account_id' => $candidate['id']];
-            redirect('account.php');
+            redirect($destination);
         }
         throw new DomainException('Неверная электронная почта или пароль.');
     }
@@ -89,6 +90,7 @@ $title = $account ? 'Личный кабинет' : ($register ? 'Создать
           <div><dt>Роль</dt><dd><span class="account-role"><?= e(ROLES[$account['role']]) ?></span></dd></div>
         </dl>
         <div class="account-actions">
+          <a class="account-button" href="checkout.php">Мои заказы</a>
           <?php if ($account['role'] === 'admin'): ?>
             <a class="account-button" href="admin.php">Панель администратора →</a>
           <?php endif; ?>

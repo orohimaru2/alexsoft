@@ -138,4 +138,5 @@ li { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid #39415a;
 .gateway-form small { color: var(--muted); }
 .gateway-form input[type="password"] { width: 100%; min-width: 0; background: #101520; color: #edf2fc; }
 .gateway-form :disabled { opacity: .6; cursor: default; }
+.checkout-terms { display: flex; align-items: flex-start; gap: 8px; }
 .gateway-card nav { margin-top: auto; }

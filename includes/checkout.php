@@ -13,7 +13,7 @@ function checkoutBase(): string
     $base = rtrim((string) getenv('SOFTLINE_CHECKOUT_URL'), '/');
     $url = parse_url($base);
     return ($url['scheme'] ?? '') === 'https' && isset($url['host'])
-        && !isset($url['user'], $url['pass']) && !isset($url['query']) && !isset($url['fragment'])
+        && !isset($url['user']) && !isset($url['pass']) && !isset($url['query']) && !isset($url['fragment'])
         ? $base : '';
 }
 

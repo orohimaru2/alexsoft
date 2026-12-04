@@ -126,7 +126,7 @@ try {
       </div>
     </header>
     <?php if ($payments): ?>
-    <p class="gateway-note">Пустые поля оставляют ранее сохранённые значения. Приём платежей пока не подключён.</p>
+    <p class="gateway-note">Пустые поля оставляют ранее сохранённые значения. Heleket и 2328.io доступны при оформлении заказа с настроенными реквизитами. Telegram Stars пока только хранит токен бота.</p>
     <?php foreach ($paymentSetupIssues as $issue): ?>
       <p class="gateway-note" role="status"><?= e($issue) ?></p>
     <?php endforeach; ?>
