@@ -139,4 +139,11 @@ li { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid #39415a;
 .gateway-form input[type="password"] { width: 100%; min-width: 0; background: #101520; color: #edf2fc; }
 .gateway-form :disabled { opacity: .6; cursor: default; }
 .checkout-terms { display: flex; align-items: flex-start; gap: 8px; }
+.admin-deployment { margin-top: 24px; }
+.admin-deployment dl { display: grid; grid-template-columns: minmax(0, 175px) minmax(0, 1fr); gap: 10px 14px; }
+.admin-deployment dt { color: var(--muted); }
+.admin-deployment dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .admin-deployment dl { grid-template-columns: minmax(0, 1fr); }
+}
 .gateway-card nav { margin-top: auto; }

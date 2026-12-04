@@ -4,6 +4,8 @@ declare(strict_types=1);
 require __DIR__ . '/includes/accounts.php';
 
 $payments = ($_GET['view'] ?? '') === 'payments';
+$updates = ($_GET['view'] ?? '') === 'updates';
+$sectionTitle = $payments ? 'Платёжные шлюзы' : ($updates ? 'Обновления сайта' : 'Аккаунты');
 
 try {
     if (!isset($_SESSION['account_id'])) {
@@ -51,7 +53,7 @@ try {
         $stored = $db->query('SELECT name FROM softline.payment_settings')->fetchAll(PDO::FETCH_COLUMN);
         $paymentMessage = $_SESSION['payment_status'] ?? '';
         unset($_SESSION['payment_status']);
-    } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    } elseif (!$updates && $_SERVER['REQUEST_METHOD'] === 'POST') {
         checkCsrf();
         $id = post('id');
         $role = post('role');
@@ -67,7 +69,18 @@ try {
         redirect($returnPage === 1 ? 'admin.php' : 'admin.php?page=' . $returnPage);
     }
 
-    if (!$payments) {
+    if ($updates) {
+        $statusPath = dirname(__DIR__) . '/.' . basename(__DIR__) . '.deployment';
+        $deployment = is_readable($statusPath) ? parse_ini_file($statusPath, false, INI_SCANNER_RAW) : [];
+        $deployedCommit = $deployment['commit'] ?? '';
+        $checkedAt = $deployment['checked_at'] ?? '';
+        $deploymentResult = match ($deployment['result'] ?? '') {
+            'updated' => 'Обновление установлено',
+            'current' => 'Сайт уже использует последнюю версию',
+            'failed' => 'Проверка или развёртывание завершились ошибкой',
+            default => 'Планировщик ещё не настроен или не запускался',
+        };
+    } elseif (!$payments) {
         $pageNumber = max(1, min(1_000_000, (int) ($_GET['page'] ?? 1)));
         $query = $db->prepare('SELECT id, email, role FROM softline.accounts ORDER BY id DESC LIMIT 51 OFFSET :offset');
         $query->bindValue('offset', ($pageNumber - 1) * 50, PDO::PARAM_INT);
@@ -88,7 +101,7 @@ try {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $payments ? 'Платёжные шлюзы' : 'Аккаунты' ?> — Softline Studio</title>
+  <title><?= e($sectionTitle) ?> — Softline Studio</title>
   <link rel="stylesheet" href="accounts.css">
 </head>
 <body class="admin">
@@ -100,12 +113,14 @@ try {
     <symbol id="bag" viewBox="0 0 24 24"><path d="M5 8h14l1 12H4L5 8Zm4 1V6a3 3 0 0 1 6 0v3"/></symbol>
     <symbol id="wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 11h18m-14 4h3"/></symbol>
     <symbol id="star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5"/></symbol>
   </svg>
   <aside class="admin-sidebar">
     <a class="admin-brand" href="admin.php"><span>S/</span> Softline Studio</a>
     <nav aria-label="Навигация администратора">
-      <a href="admin.php"<?= $payments ? '' : ' aria-current="page"' ?>><svg aria-hidden="true"><use href="#people"/></svg>Аккаунты</a>
+      <a href="admin.php"<?= $payments || $updates ? '' : ' aria-current="page"' ?>><svg aria-hidden="true"><use href="#people"/></svg>Аккаунты</a>
       <a href="admin.php?view=payments"<?= $payments ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#wallet"/></svg>Платёжные шлюзы</a>
+      <a href="admin.php?view=updates"<?= $updates ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#refresh"/></svg>Обновления сайта</a>
       <a href="index.html"><svg aria-hidden="true"><use href="#store"/></svg>Каталог</a>
       <a href="account.php"><svg aria-hidden="true"><use href="#profile"/></svg>Личный кабинет</a>
     </nav>
@@ -117,15 +132,28 @@ try {
   <main class="admin-main">
     <header class="admin-heading">
       <div>
-        <h1><?= $payments ? 'Платёжные шлюзы' : 'Панель администратора' ?></h1>
-        <p><?= $payments ? 'Реквизиты для настройки платёжных провайдеров.' : 'Просматривайте аккаунты и назначайте роль клиента.' ?></p>
+        <h1><?= $payments || $updates ? e($sectionTitle) : 'Панель администратора' ?></h1>
+        <?php if (!$updates): ?>
+          <p><?= $payments ? 'Реквизиты для настройки платёжных провайдеров.' : 'Просматривайте аккаунты и назначайте роль клиента.' ?></p>
+        <?php endif; ?>
       </div>
       <div class="admin-identity">
         <svg aria-hidden="true"><use href="#shield"/></svg>
         <div><strong>Администратор</strong><small><?= e($account['email']) ?></small></div>
       </div>
     </header>
-    <?php if ($payments): ?>
+    <?php if ($updates): ?>
+    <section class="gateway-card admin-deployment" aria-labelledby="deployment-title">
+      <h2 id="deployment-title">Статус развёртывания</h2>
+      <dl>
+        <dt>Репозиторий</dt><dd><a href="https://github.com/orohimaru2/alexsoft/tree/main">orohimaru2/alexsoft · main</a></dd>
+        <dt>Результат</dt><dd><?= e($deploymentResult) ?></dd>
+        <?php if ($checkedAt !== ''): ?><dt>Последняя проверка (UTC)</dt><dd><time datetime="<?= e($checkedAt) ?>"><?= e($checkedAt) ?></time></dd><?php endif; ?>
+        <?php if ($deployedCommit !== ''): ?><dt>Установленный коммит</dt><dd><code><?= e($deployedCommit) ?></code></dd><?php endif; ?>
+      </dl>
+      <nav aria-label="Статус обновлений"><a href="admin.php?view=updates">Перечитать статус</a></nav>
+    </section>
+    <?php elseif ($payments): ?>
     <p class="gateway-note">Пустые поля оставляют ранее сохранённые значения. Heleket и 2328.io доступны при оформлении заказа с настроенными реквизитами. Telegram Stars пока только хранит токен бота.</p>
     <?php foreach ($paymentSetupIssues as $issue): ?>
       <p class="gateway-note" role="status"><?= e($issue) ?></p>
