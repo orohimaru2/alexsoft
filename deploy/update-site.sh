@@ -20,7 +20,7 @@ esac
 
 status="$(dirname -- "$webroot")/.$(basename -- "$webroot").deployment"
 exec 9>"$status.lock"
-flock -n 9 || exit 0
+flock -n 9 || exit 75
 
 previous=''
 if [[ -f "$status" ]]; then
@@ -42,6 +42,7 @@ write_status() {
     exit "$code"
 }
 trap write_status EXIT
+trap 'exit 124' TERM
 
 export GIT_TERMINAL_PROMPT=0
 git -C "$repo" fetch --no-tags origin refs/heads/main
@@ -62,6 +63,7 @@ files=(
     includes/accounts.php includes/database.php includes/checkout.php
     includes/payment-gateways.php includes/payment-settings.php
     includes/site-settings.php includes/social-login.php
+    includes/deployment.php
 )
 mkdir "$stage/site"
 git -C "$repo" archive "$commit" -- "${files[@]}" | tar -xf - -C "$stage/site"

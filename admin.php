@@ -72,7 +72,20 @@ try {
     }
 
     if ($updates) {
+        require_once __DIR__ . '/includes/deployment.php';
         $statusPath = dirname(__DIR__) . '/.' . basename(__DIR__) . '.deployment';
+        $deployCommand = deploymentCommand(__DIR__);
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            checkCsrf();
+            if ($deployCommand === null) {
+                $_SESSION['deployment_message'] = 'Запуск не настроен. Проверьте пути к скрипту и клону Git.';
+            } else {
+                $_SESSION['deployment_message'] = runDeployment($deployCommand, $statusPath . '.log');
+            }
+            redirect('admin.php?view=updates');
+        }
+        $deployMessage = $_SESSION['deployment_message'] ?? '';
+        unset($_SESSION['deployment_message']);
         $deployment = is_readable($statusPath) ? parse_ini_file($statusPath, false, INI_SCANNER_RAW) : [];
         $deployedCommit = $deployment['commit'] ?? '';
         $checkedAt = $deployment['checked_at'] ?? '';
@@ -80,7 +93,7 @@ try {
             'updated' => 'Обновление установлено',
             'current' => 'Сайт уже использует последнюю версию',
             'failed' => 'Проверка или развёртывание завершились ошибкой',
-            default => 'Планировщик ещё не настроен или не запускался',
+            default => 'Обновление ещё не запускалось',
         };
     } elseif (!$payments) {
         $pageNumber = max(1, min(1_000_000, (int) ($_GET['page'] ?? 1)));
@@ -149,13 +162,18 @@ try {
     <?php if ($updates): ?>
     <section class="gateway-card admin-deployment" aria-labelledby="deployment-title">
       <h2 id="deployment-title">Статус развёртывания</h2>
+      <?php if ($deployMessage !== ''): ?><p role="status"><?= e($deployMessage) ?></p><?php endif; ?>
       <dl>
         <dt>Репозиторий</dt><dd><a href="https://github.com/orohimaru2/alexsoft/tree/main">orohimaru2/alexsoft · main</a></dd>
         <dt>Результат</dt><dd><?= e($deploymentResult) ?></dd>
         <?php if ($checkedAt !== ''): ?><dt>Последняя проверка (UTC)</dt><dd><time datetime="<?= e($checkedAt) ?>"><?= e($checkedAt) ?></time></dd><?php endif; ?>
         <?php if ($deployedCommit !== ''): ?><dt>Установленный коммит</dt><dd><code><?= e($deployedCommit) ?></code></dd><?php endif; ?>
       </dl>
-      <nav aria-label="Статус обновлений"><a href="admin.php?view=updates">Перечитать статус</a></nav>
+      <?php if ($deployCommand !== null): ?>
+        <form method="post" action="admin.php?view=updates"><?= csrfField() ?><button>Обновить из GitHub</button></form>
+      <?php else: ?>
+        <p>Для запуска задайте SOFTLINE_DEPLOY_SCRIPT и SOFTLINE_DEPLOY_REPO в окружении сайта.</p>
+      <?php endif; ?>
     </section>
     <?php elseif ($payments): ?>
     <p class="gateway-note">Пустые поля оставляют ранее сохранённые значения. Heleket и 2328.io доступны при оформлении заказа с настроенными реквизитами. Telegram Stars пока только хранит токен бота.</p>
