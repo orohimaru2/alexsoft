@@ -1,3 +1,0 @@
--- Каталог SoftHub уже лежит в базе softhub (PostgreSQL 18):
---   categories, products, plans
--- index.php читает эти таблицы. Отдельную таблицу apps создавать не нужно.

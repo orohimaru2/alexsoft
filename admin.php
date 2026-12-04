@@ -1,162 +1,209 @@
 <?php
 declare(strict_types=1);
 
-require __DIR__ . '/includes/bootstrap.php';
-require __DIR__ . '/includes/ui.php';
+require __DIR__ . '/includes/accounts.php';
 
-$user = currentUser();
-if (!$user) {
-    header('Location: login.php?next=admin.php');
-    exit;
-}
-if (!isAdmin($user)) {
-    header('Location: account.php');
-    exit;
-}
+$payments = ($_GET['view'] ?? '') === 'payments';
 
-$notice = null;
-$error = null;
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $targetId = (int) ($_POST['user_id'] ?? 0);
-    $role = (string) ($_POST['role'] ?? '');
-    if (!csrfOk()) {
-        $error = 'Сессия устарела. Обновите страницу.';
-    } elseif (!in_array($role, ['client', 'admin'], true) || $targetId <= 0) {
-        $error = 'Не удалось сменить роль.';
-    } else {
-        try {
-            $pdo = db();
-            $current = $pdo->prepare('SELECT role FROM users WHERE id = :id');
-            $current->execute(['id' => $targetId]);
-            $previous = $current->fetchColumn();
-            if (!is_string($previous)) {
-                $error = 'Пользователь не найден.';
-            } elseif ($previous === 'admin' && $role === 'client') {
-                $admins = (int) $pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
-                if ($admins <= 1) {
-                    $error = 'Нельзя снять роль с последнего администратора.';
-                }
-            }
-            if ($error === null && is_string($previous) && $previous !== $role) {
-                $update = $pdo->prepare('UPDATE users SET role = :role WHERE id = :id');
-                $update->execute(['role' => $role, 'id' => $targetId]);
-                $notice = 'Роль обновлена.';
-                if ($targetId === (int) $user['id'] && $role === 'client') {
-                    header('Location: account.php');
-                    exit;
-                }
-            }
-        } catch (Throwable $e) {
-            $error = 'База не сохранила роль.';
-        }
-    }
-}
-
-$stats = ['users' => 0, 'clients' => 0, 'admins' => 0, 'products' => 0, 'categories' => 0, 'orders' => 0];
-$people = [];
-$orders = [];
 try {
-    $row = db()->query(
-        "SELECT
-            (SELECT COUNT(*) FROM users) AS users,
-            (SELECT COUNT(*) FROM users WHERE role = 'client') AS clients,
-            (SELECT COUNT(*) FROM users WHERE role = 'admin') AS admins,
-            (SELECT COUNT(*) FROM products) AS products,
-            (SELECT COUNT(*) FROM categories) AS categories,
-            (SELECT COUNT(*) FROM orders) AS orders"
-    )->fetch();
-    if ($row) {
-        foreach ($stats as $key => $value) {
-            $stats[$key] = (int) $row[$key];
-        }
+    if (!isset($_SESSION['account_id'])) {
+        redirect('account.php');
     }
-    $people = db()->query(
-        "SELECT id, name, email, role, created_at
-         FROM users
-         ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, id"
-    )->fetchAll();
-    $orders = db()->query(
-        "SELECT customer_name, email, total, status, created_at
-         FROM orders
-         ORDER BY created_at DESC
-         LIMIT 12"
-    )->fetchAll();
-} catch (Throwable $e) {
-    $error = $error ?? 'Часть данных панели не прочиталась.';
+    $db = database();
+    $account = currentAccount($db);
+    if (($account['role'] ?? null) !== 'admin') {
+        http_response_code(403);
+        page('Доступ закрыт', '<p>Для входа в этот раздел нужна роль администратора.</p>');
+        exit;
+    }
+
+    if ($payments) {
+        require_once __DIR__ . '/includes/payment-settings.php';
+        $gateways = require __DIR__ . '/includes/payment-gateways.php';
+        $paymentKey = paymentEncryptionKey();
+        $paymentSetupIssues = [];
+        if (!paymentEncryptionAvailable()) {
+            $paymentSetupIssues[] = 'В PHP сайта недоступны Sodium и OpenSSL с AES-256-GCM. Включите один из модулей.';
+        }
+        $configuredKey = getenv('SOFTLINE_PAYMENT_SETTINGS_KEY');
+        if ($configuredKey === false || $configuredKey === '') {
+            $paymentSetupIssues[] = 'PHP не получил SOFTLINE_PAYMENT_SETTINGS_KEY. Проверьте поле «Окружение» у этого сайта.';
+        } elseif (!preg_match('/^[a-f0-9]{64}$/iD', $configuredKey)) {
+            $paymentSetupIssues[] = 'SOFTLINE_PAYMENT_SETTINGS_KEY должен состоять ровно из 64 символов 0–9 и a–f, без кавычек и пробелов.';
+        }
+        unset($configuredKey);
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            checkCsrf();
+            $gateway = $gateways[post('gateway')] ?? null;
+            if ($gateway === null || $paymentKey === null) {
+                http_response_code(422);
+                page('Сохранение недоступно', '<p><a href="admin.php?view=payments">Вернуться к платёжным шлюзам</a></p>');
+                exit;
+            }
+            try {
+                $changed = savePaymentSettings($db, $gateway['settings'], $paymentKey);
+                $_SESSION['payment_status'] = $changed ? 'Реквизиты сохранены.' : 'Заполните хотя бы одно поле для сохранения.';
+            } catch (DomainException $error) {
+                $_SESSION['payment_status'] = $error->getMessage();
+            }
+            redirect('admin.php?view=payments');
+        }
+        $stored = $db->query('SELECT name FROM softline.payment_settings')->fetchAll(PDO::FETCH_COLUMN);
+        $paymentMessage = $_SESSION['payment_status'] ?? '';
+        unset($_SESSION['payment_status']);
+    } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        checkCsrf();
+        $id = post('id');
+        $role = post('role');
+        if (!preg_match('/^[0-9]{1,18}$/D', $id) || !in_array($role, ['user', 'client'], true)) {
+            http_response_code(422);
+            page('Проверьте параметры', '<p><a href="admin.php">Вернуться в панель</a></p>');
+            exit;
+        }
+        $query = $db->prepare("UPDATE softline.accounts SET role = :role WHERE id = :id AND role IN ('user', 'client')");
+        $query->execute(['id' => $id, 'role' => $role]);
+        $_SESSION['admin_status'] = $query->rowCount() ? 'Роль сохранена.' : 'Аккаунт недоступен для изменения.';
+        $returnPage = max(1, min(1_000_000, (int) post('page')));
+        redirect($returnPage === 1 ? 'admin.php' : 'admin.php?page=' . $returnPage);
+    }
+
+    if (!$payments) {
+        $pageNumber = max(1, min(1_000_000, (int) ($_GET['page'] ?? 1)));
+        $query = $db->prepare('SELECT id, email, role FROM softline.accounts ORDER BY id DESC LIMIT 51 OFFSET :offset');
+        $query->bindValue('offset', ($pageNumber - 1) * 50, PDO::PARAM_INT);
+        $query->execute();
+        $accounts = $query->fetchAll();
+        $counts = $db->query('SELECT role, count(*) FROM softline.accounts GROUP BY role')
+            ->fetchAll(PDO::FETCH_KEY_PAIR);
+        $message = $_SESSION['admin_status'] ?? '';
+        unset($_SESSION['admin_status']);
+    }
+} catch (Throwable $error) {
+    unavailable($error);
+    exit;
 }
-
-$roleLabel = ['client' => 'Клиент', 'admin' => 'Администратор'];
-$statusLabel = ['pending' => 'Ждёт оплату', 'issued' => 'Выдан', 'cancelled' => 'Отменён'];
-
-pageOpen('Админка');
 ?>
-<main class="panel wide">
-  <h1>Админ-панель</h1>
-  <p class="muted"><?= h($user['name']) ?>, вы вошли как администратор.</p>
-  <?php if ($notice): ?><p class="ok"><?= h($notice) ?></p><?php endif; ?>
-  <?php if ($error): ?><p class="error"><?= h($error) ?></p><?php endif; ?>
-
-  <div class="stats">
-    <div class="stat-box"><b><?= $stats['clients'] ?></b><span class="muted">Клиенты</span></div>
-    <div class="stat-box"><b><?= $stats['admins'] ?></b><span class="muted">Администраторы</span></div>
-    <div class="stat-box"><b><?= $stats['products'] ?></b><span class="muted">Программы</span></div>
-    <div class="stat-box"><b><?= $stats['orders'] ?></b><span class="muted">Заказы</span></div>
-  </div>
-
-  <p class="actions">
-    <a class="btn btn-primary" href="manage.php">Категории и программы</a>
-    <a class="btn" href="settings.php">Настройки</a>
-  </p>
-
-  <h2>Пользователи</h2>
-  <table class="table">
-    <thead>
-      <tr><th>Имя</th><th>Почта</th><th>С</th><th>Роль</th></tr>
-    </thead>
-    <tbody>
-      <?php foreach ($people as $person): ?>
-        <tr>
-          <td><?= h($person['name']) ?></td>
-          <td><?= h($person['email']) ?></td>
-          <td><?= h((new DateTimeImmutable($person['created_at']))->format('d.m.Y')) ?></td>
-          <td>
-            <form class="inline" method="post" action="admin.php">
-              <input type="hidden" name="csrf" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="user_id" value="<?= (int) $person['id'] ?>">
-              <select name="role" aria-label="Роль <?= h($person['name']) ?>">
-                <?php foreach ($roleLabel as $code => $label): ?>
-                  <option value="<?= h($code) ?>"<?= $person['role'] === $code ? ' selected' : '' ?>><?= h($label) ?></option>
-                <?php endforeach; ?>
-              </select>
-              <button class="btn" type="submit">Сохранить</button>
-            </form>
-          </td>
-        </tr>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><?= $payments ? 'Платёжные шлюзы' : 'Аккаунты' ?> — Softline Studio</title>
+  <link rel="stylesheet" href="accounts.css">
+</head>
+<body class="admin">
+  <svg class="admin-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3 4v2"/></symbol>
+    <symbol id="store" viewBox="0 0 24 24"><path d="M4 10v10h16V10M3 10l2-6h14l2 6H3Zm6 10v-6h6v6"/></symbol>
+    <symbol id="profile" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6l-8-3Zm-3 9 2 2 4-4"/></symbol>
+    <symbol id="bag" viewBox="0 0 24 24"><path d="M5 8h14l1 12H4L5 8Zm4 1V6a3 3 0 0 1 6 0v3"/></symbol>
+    <symbol id="wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 11h18m-14 4h3"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9Z"/></symbol>
+  </svg>
+  <aside class="admin-sidebar">
+    <a class="admin-brand" href="admin.php"><span>S/</span> Softline Studio</a>
+    <nav aria-label="Навигация администратора">
+      <a href="admin.php"<?= $payments ? '' : ' aria-current="page"' ?>><svg aria-hidden="true"><use href="#people"/></svg>Аккаунты</a>
+      <a href="admin.php?view=payments"<?= $payments ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#wallet"/></svg>Платёжные шлюзы</a>
+      <a href="index.html"><svg aria-hidden="true"><use href="#store"/></svg>Каталог</a>
+      <a href="account.php"><svg aria-hidden="true"><use href="#profile"/></svg>Личный кабинет</a>
+    </nav>
+    <form method="post" action="account.php">
+      <?= csrfField() ?>
+      <button name="action" value="logout">Выйти</button>
+    </form>
+  </aside>
+  <main class="admin-main">
+    <header class="admin-heading">
+      <div>
+        <h1><?= $payments ? 'Платёжные шлюзы' : 'Панель администратора' ?></h1>
+        <p><?= $payments ? 'Реквизиты для настройки платёжных провайдеров.' : 'Просматривайте аккаунты и назначайте роль клиента.' ?></p>
+      </div>
+      <div class="admin-identity">
+        <svg aria-hidden="true"><use href="#shield"/></svg>
+        <div><strong>Администратор</strong><small><?= e($account['email']) ?></small></div>
+      </div>
+    </header>
+    <?php if ($payments): ?>
+    <p class="gateway-note">Пустые поля оставляют ранее сохранённые значения. Приём платежей пока не подключён.</p>
+    <?php foreach ($paymentSetupIssues as $issue): ?>
+      <p class="gateway-note" role="status"><?= e($issue) ?></p>
+    <?php endforeach; ?>
+    <?php if ($paymentMessage): ?><p class="gateway-note" role="status"><?= e($paymentMessage) ?></p><?php endif; ?>
+    <div class="gateway-grid">
+      <?php foreach ($gateways as $gatewayId => $gateway): ?>
+        <section class="gateway-card">
+          <div class="admin-avatar"><svg aria-hidden="true"><use href="#<?= e($gateway['icon']) ?>"/></svg></div>
+          <h2><?= e($gateway['name']) ?></h2>
+          <p><?= e($gateway['description']) ?></p>
+          <form class="gateway-form" method="post" action="admin.php?view=payments" aria-label="Реквизиты <?= e($gateway['name']) ?>">
+            <?= csrfField() ?>
+            <input type="hidden" name="gateway" value="<?= e((string) $gatewayId) ?>">
+            <?php foreach ($gateway['settings'] as $name => $label): ?>
+              <label>
+                <?= e($label) ?>
+                <small><?= in_array($name, $stored, true) ? 'Сохранено в базе' : (trim((string) getenv($name)) !== '' ? 'Задано на сервере' : 'Не задано') ?></small>
+                <input type="password" name="<?= e($name) ?>" maxlength="1024" autocomplete="new-password" spellcheck="false"<?= $paymentKey === null ? ' disabled' : '' ?>>
+              </label>
+            <?php endforeach; ?>
+            <button type="submit"<?= $paymentKey === null ? ' disabled' : '' ?>>Сохранить</button>
+          </form>
+          <nav aria-label="<?= e($gateway['name']) ?>">
+            <a href="<?= e($gateway['website']) ?>">Сайт</a>
+            <a href="<?= e($gateway['docs']) ?>">Документация</a>
+          </nav>
+        </section>
       <?php endforeach; ?>
-    </tbody>
-  </table>
-
-  <h2>Последние заказы</h2>
-  <?php if (!$orders): ?>
-    <p class="muted">Заказов пока нет.</p>
-  <?php else: ?>
-    <table class="table">
-      <thead>
-        <tr><th>Клиент</th><th>Почта</th><th>Сумма</th><th>Статус</th><th>Дата</th></tr>
-      </thead>
-      <tbody>
-        <?php foreach ($orders as $order): ?>
-          <tr>
-            <td><?= h($order['customer_name']) ?></td>
-            <td><?= h($order['email']) ?></td>
-            <td><?= h(number_format((float) $order['total'], 0, ',', ' ')) ?> ₽</td>
-            <td><?= h($statusLabel[$order['status']] ?? $order['status']) ?></td>
-            <td><?= h((new DateTimeImmutable($order['created_at']))->format('d.m.Y H:i')) ?></td>
-          </tr>
+    </div>
+    <?php else: ?>
+    <dl class="admin-stats">
+      <?php foreach (['user' => ['Пользователи', 'people'], 'client' => ['Клиенты', 'bag'], 'admin' => ['Администраторы', 'shield']] as $role => [$label, $icon]): ?>
+        <div class="admin-stat">
+          <svg aria-hidden="true"><use href="#<?= e($icon) ?>"/></svg>
+          <dt><?= e($label) ?></dt>
+          <dd><?= (int) ($counts[$role] ?? 0) ?></dd>
+        </div>
+      <?php endforeach; ?>
+    </dl>
+    <section class="admin-directory" aria-labelledby="accounts-title">
+      <header class="admin-directory-title"><h2 id="accounts-title">Аккаунты</h2></header>
+      <?php if ($message): ?><p class="admin-status" role="status"><?= e($message) ?></p><?php endif; ?>
+      <?php if (!$accounts): ?><p class="admin-empty">На этой странице нет аккаунтов.</p><?php endif; ?>
+      <ul class="admin-list">
+        <?php foreach (array_slice($accounts, 0, 50) as $item): ?>
+          <?php $role = $item['role']; ?>
+          <li class="admin-row">
+            <div class="admin-user">
+              <span class="admin-avatar"><svg aria-hidden="true"><use href="#profile"/></svg></span>
+              <div><strong><?= e($item['email']) ?></strong>
+                <span class="admin-role admin-role-<?= e($role) ?>"><?= e(ROLES[$role]) ?></span>
+              </div>
+            </div>
+            <?php if ($role !== 'admin'): ?>
+              <form method="post" action="admin.php">
+                <?= csrfField() ?>
+                <input type="hidden" name="id" value="<?= e((string) $item['id']) ?>">
+                <input type="hidden" name="page" value="<?= $pageNumber ?>">
+                <select name="role" aria-label="Роль для <?= e($item['email']) ?>">
+                  <option value="user"<?= $role === 'user' ? ' selected' : '' ?>>Пользователь</option>
+                  <option value="client"<?= $role === 'client' ? ' selected' : '' ?>>Клиент</option>
+                </select>
+                <button>Сохранить</button>
+              </form>
+            <?php endif; ?>
+          </li>
         <?php endforeach; ?>
-      </tbody>
-    </table>
-  <?php endif; ?>
-</main>
-<?php pageClose(); ?>
+      </ul>
+      <?php if ($pageNumber > 1 || count($accounts) > 50): ?>
+        <nav class="admin-pagination" aria-label="Страницы аккаунтов">
+          <?php if ($pageNumber > 1): ?><a href="?page=<?= $pageNumber - 1 ?>">← Назад</a><?php endif; ?>
+          <span>Страница <?= $pageNumber ?></span>
+          <?php if (count($accounts) > 50 && $pageNumber < 1_000_000): ?><a href="?page=<?= $pageNumber + 1 ?>">Далее →</a><?php endif; ?>
+        </nav>
+      <?php endif; ?>
+    </section>
+    <?php endif; ?>
+  </main>
+</body>
+</html>

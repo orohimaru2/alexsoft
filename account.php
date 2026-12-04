@@ -1,102 +1,124 @@
 <?php
 declare(strict_types=1);
 
-require __DIR__ . '/includes/bootstrap.php';
-require __DIR__ . '/includes/ui.php';
+require __DIR__ . '/includes/accounts.php';
 
-$user = currentUser();
-if (!$user) {
-    header('Location: login.php?next=account.php');
+$register = ($_GET['mode'] ?? '') === 'register';
+$message = '';
+$noticeRole = 'alert';
+
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        checkCsrf();
+        if (post('action') === 'logout') {
+            $_SESSION = [];
+            session_regenerate_id(true);
+            redirect('account.php');
+        }
+    }
+
+    $db = database();
+    $account = currentAccount($db);
+    if (!$account && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if ($register) {
+            [$email, $password] = credentials();
+            if (!createAccount($db, $email, $password, 'user')) {
+                throw new DomainException('Регистрация не выполнена. Если у вас уже есть аккаунт, попробуйте войти.');
+            }
+            redirect('account.php?created=1');
+        }
+
+        $email = strtolower(trim(post('email')));
+        $password = post('password');
+        $query = $db->prepare('SELECT id, password_hash FROM softline.accounts WHERE email = :email');
+        $query->execute(['email' => strlen($email) <= 254 ? $email : '']);
+        $candidate = $query->fetch();
+        $hash = $candidate['password_hash'] ?? '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
+        if (strlen($password) <= 72 && password_verify($password, $hash) && $candidate) {
+            session_regenerate_id(true);
+            $_SESSION = ['account_id' => $candidate['id']];
+            redirect('account.php');
+        }
+        throw new DomainException('Неверная электронная почта или пароль.');
+    }
+} catch (DomainException $error) {
+    http_response_code(422);
+    $message = $error->getMessage();
+} catch (Throwable $error) {
+    unavailable($error);
     exit;
 }
 
-$licenses = [];
-$pending = [];
-$dbError = null;
-try {
-    $waiting = db()->prepare(
-        'SELECT public_id::text AS public_id, total, created_at
-         FROM orders
-         WHERE user_id = :user_id AND status = :status
-         ORDER BY created_at DESC'
-    );
-    $waiting->execute(['user_id' => (int) $user['id'], 'status' => 'pending']);
-    $pending = $waiting->fetchAll();
-    $stmt = db()->prepare(
-        'SELECT l.key_code, oi.product_name, oi.plan_name, o.created_at, o.public_id
-         FROM licenses l
-         JOIN order_items oi ON oi.id = l.order_item_id
-         JOIN orders o ON o.id = oi.order_id
-         WHERE o.user_id = :user_id
-         ORDER BY o.created_at DESC, l.id DESC'
-    );
-    $stmt->execute(['user_id' => (int) $user['id']]);
-    $licenses = $stmt->fetchAll();
-} catch (Throwable $e) {
-    $dbError = 'Не удалось прочитать лицензии.';
+if (!$account && !$register && !$message && ($_GET['created'] ?? '') === '1') {
+    $message = 'Аккаунт создан. Войдите с вашим паролем.';
+    $noticeRole = 'status';
 }
-
-pageOpen('Кабинет');
+$action = $register ? 'account.php?mode=register' : 'account.php';
+$title = $account ? 'Личный кабинет' : ($register ? 'Создать аккаунт' : 'Вход в аккаунт');
 ?>
-<main class="panel wide">
-  <h1>Кабинет</h1>
-  <p class="muted"><?= h($user['name']) ?> · <?= h($user['email']) ?> · <?= isAdmin($user) ? 'Администратор' : 'Клиент' ?></p>
-  <?php if (isAdmin($user)): ?><p><a class="btn btn-primary" href="admin.php">Админ-панель</a></p><?php endif; ?>
-  <?php if (isset($_GET['paid'])): ?><p class="ok">Оплата прошла. Ключ лежит ниже.</p><?php endif; ?>
-  <?php if ($dbError): ?><p class="error"><?= h($dbError) ?></p><?php endif; ?>
-  <?php if ($pending): ?>
-    <div class="licenses">
-      <?php foreach ($pending as $order): ?>
-        <article class="license">
-          <div>
-            <h2>Ждёт оплату</h2>
-            <div class="muted"><?= h(number_format((float) $order['total'], 2, '.', ' ')) ?> ₽ · <?= h((new DateTimeImmutable($order['created_at']))->format('d.m.Y H:i')) ?></div>
-          </div>
-          <a class="btn btn-primary" href="pay.php?order=<?= h(rawurlencode($order['public_id'])) ?>">Оплатить</a>
-        </article>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-  <?php if (!$licenses && !$pending): ?>
-    <div class="empty">
-      <p>Пока нет купленного софта. Выберите программу в каталоге и оформите корзину — ключ появится здесь.</p>
-      <a class="btn btn-primary" href="index.php#catalog">Перейти в каталог <?= uiIcon('arrow', 16) ?></a>
-    </div>
-  <?php else: ?>
-    <div class="licenses">
-      <?php foreach ($licenses as $license): ?>
-        <article class="license">
-          <div>
-            <h2><?= h($license['product_name']) ?></h2>
-            <div class="muted"><?= h($license['plan_name']) ?> · <?= h((new DateTimeImmutable($license['created_at']))->format('d.m.Y H:i')) ?></div>
-            <div class="key"><?= h($license['key_code']) ?></div>
-          </div>
-          <button class="btn copy" type="button" data-key="<?= h($license['key_code']) ?>">Копировать ключ</button>
-        </article>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-</main>
-<script>
-  if (location.search.indexOf('ordered=1') !== -1) sessionStorage.removeItem('softhub-cart');
-  document.querySelectorAll('.copy').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const key = button.dataset.key || '';
-      let copied = false;
-      try {
-        await navigator.clipboard.writeText(key);
-        copied = true;
-      } catch (error) {
-        const area = document.createElement('textarea');
-        area.value = key;
-        document.body.appendChild(area);
-        area.select();
-        copied = document.execCommand('copy');
-        area.remove();
-      }
-      button.textContent = copied ? 'Скопировано' : 'Ключ уже на карточке';
-      setTimeout(() => { button.textContent = 'Копировать ключ'; }, 1400);
-    });
-  });
-</script>
-<?php pageClose(); ?>
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><?= e($title) ?> — Softline Studio</title>
+  <link rel="stylesheet" href="accounts.css">
+</head>
+<body class="account">
+  <header class="account-header">
+    <a class="account-brand" href="index.html"><span>S/</span> Softline Studio</a>
+    <a class="account-back" href="index.html">← В каталог</a>
+  </header>
+  <main class="account-main">
+    <section class="account-card" aria-labelledby="account-title">
+      <div class="account-icon">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <?php if ($account || $register): ?>
+            <circle cx="12" cy="8" r="3.5"/>
+            <path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/>
+          <?php else: ?>
+            <rect x="5" y="10" width="14" height="11" rx="3"/>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
+          <?php endif; ?>
+        </svg>
+      </div>
+      <h1 id="account-title"><?= e($title) ?></h1>
+      <?php if ($account): ?>
+        <dl class="account-details">
+          <div><dt>Электронная почта</dt><dd><?= e($account['email']) ?></dd></div>
+          <div><dt>Роль</dt><dd><span class="account-role"><?= e(ROLES[$account['role']]) ?></span></dd></div>
+        </dl>
+        <div class="account-actions">
+          <?php if ($account['role'] === 'admin'): ?>
+            <a class="account-button" href="admin.php">Панель администратора →</a>
+          <?php endif; ?>
+          <form method="post" action="account.php">
+            <?= csrfField() ?>
+            <button class="account-secondary" name="action" value="logout">Выйти</button>
+          </form>
+        </div>
+      <?php else: ?>
+        <nav class="account-switch" aria-label="Доступ к аккаунту">
+          <a href="account.php"<?= $register ? '' : ' aria-current="page"' ?>>Вход</a>
+          <a href="account.php?mode=register"<?= $register ? ' aria-current="page"' : '' ?>>Регистрация</a>
+        </nav>
+        <?php if ($message): ?>
+          <p class="account-notice" role="<?= e($noticeRole) ?>"><?= e($message) ?></p>
+        <?php endif; ?>
+        <form class="account-form" method="post" action="<?= e($action) ?>">
+          <?= csrfField() ?>
+          <label>Электронная почта
+            <input type="email" name="email" value="<?= e(substr(post('email'), 0, 254)) ?>" maxlength="254" autocomplete="email" required>
+          </label>
+          <label>Пароль
+            <input type="password" name="password" autocomplete="<?= $register ? 'new-password' : 'current-password' ?>"<?= $register ? ' aria-describedby="password-hint"' : '' ?> required>
+          </label>
+          <?php if ($register): ?><p id="password-hint">От 12 до 72 байт.</p><?php endif; ?>
+          <button class="account-button"><?= $register ? 'Создать аккаунт' : 'Войти' ?></button>
+        </form>
+      <?php endif; ?>
+    </section>
+    <a class="account-privacy" href="privacy.html">Политика конфиденциальности</a>
+  </main>
+</body>
+</html>
