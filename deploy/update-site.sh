@@ -58,7 +58,7 @@ fi
 
 files=(
     index.html index.php sitemap.php rule.html privacy.html accounts.css catalog.css
-    account.php admin.php admin-setup.php checkout.php download.php auth.php settings.php products.php wallet.php
+    account.php admin.php admin-setup.php admin-orders.php checkout.php download.php auth.php settings.php products.php wallet.php
     api/catalog.php api/order-payment.php api/site-info.php api/product-image.php
     includes/accounts.php includes/database.php includes/checkout.php
     includes/payment-gateways.php includes/payment-settings.php

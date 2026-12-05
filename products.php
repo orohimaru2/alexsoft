@@ -71,6 +71,7 @@ try {
     <a class="admin-brand" href="admin.php"><span>S/</span> Администрирование</a>
     <nav aria-label="Навигация администратора">
       <a href="admin.php">Аккаунты</a>
+      <a href="admin-orders.php">Заказы и платежи</a>
       <a href="products.php" aria-current="page">Товары</a>
       <a href="settings.php">Настройки сайта</a>
     </nav>

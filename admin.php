@@ -135,6 +135,7 @@ try {
     <a class="admin-brand" href="admin.php"><span>S/</span> <?= e($siteName) ?></a>
     <nav aria-label="Навигация администратора">
       <a href="admin.php"<?= $payments || $updates ? '' : ' aria-current="page"' ?>><svg aria-hidden="true"><use href="#people"/></svg>Аккаунты</a>
+      <a href="admin-orders.php"><svg aria-hidden="true"><use href="#bag"/></svg>Заказы и платежи</a>
       <a href="admin.php?view=payments"<?= $payments ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#wallet"/></svg>Платёжные шлюзы</a>
       <a href="admin.php?view=updates"<?= $updates ? ' aria-current="page"' : '' ?>><svg aria-hidden="true"><use href="#refresh"/></svg>Обновления сайта</a>
       <a href="settings.php"><svg aria-hidden="true"><use href="#shield"/></svg>Настройки сайта</a>
